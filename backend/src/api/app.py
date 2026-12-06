@@ -1,0 +1,138 @@
+"""EVOLVE AI HTTP API.
+
+Run:  uvicorn src.api.app:app --reload   (from the backend folder)
+"""
+import json
+import logging
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from src.agent.graph import build_learn_graph, build_solve_graph
+from src.agent.nodes import AgentServices
+from src.agent.state import AgentState
+from src.api.schemas import MemoryQueryResponse, TaskRequest, TaskResponse
+from src.api.security import get_user_id, rate_limiter
+from src.config.llm_calls import is_transient
+from src.config.settings import get_settings
+
+settings = get_settings()
+logging.basicConfig(level=settings.LOG_LEVEL.upper(),
+                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("evolve-ai.api")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    services = AgentServices.create()
+    app.state.services = services
+    app.state.solve = build_solve_graph(services)
+    app.state.learn = build_learn_graph(services)
+    if not settings.api_keys:
+        logger.warning("API_KEYS is empty: auth is OFF. Do not expose this server publicly.")
+    yield
+
+
+app = FastAPI(title="EVOLVE AI API", description="Self-improving AI agent", version="0.7.0",
+              lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-API-Key"],
+)
+
+
+def _run_learning(state: dict) -> None:
+    try:
+        app.state.learn.invoke(state)
+    except Exception:  # noqa: BLE001 - background task must never crash the worker
+        logger.exception("Background learning failed for task %r", state.get("task", "")[:80])
+
+
+def _initial_state(req: TaskRequest, user_id: str) -> AgentState:
+    return AgentState(task=req.task, user_id=user_id, use_memory=req.use_memory, learn=req.learn,
+                      acceptance_checks=req.acceptance_checks)
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "service": "EVOLVE AI Backend"}
+
+
+@app.post("/run", response_model=TaskResponse)
+def run_task(req: TaskRequest, background: BackgroundTasks, user_id: str = Depends(get_user_id)):
+    """Solve the task (with retries), return the answer, then learn from it in the background."""
+    rate_limiter.check(user_id, settings.RATE_LIMIT_PER_MINUTE)
+    request_id = uuid.uuid4().hex[:12]
+    try:
+        result = app.state.solve.invoke(_initial_state(req, user_id))
+    except Exception as exc:
+        logger.exception("[%s] agent run failed", request_id)
+        if is_transient(exc):
+            raise HTTPException(503, f"AI provider is busy, please retry shortly. Reference id: {request_id}")
+        raise HTTPException(500, f"Agent execution failed. Reference id: {request_id}")
+
+    if req.learn:
+        background.add_task(_run_learning, result)
+
+    return TaskResponse(
+        request_id=request_id,
+        task=result["task"],
+        plan=result.get("plan", []),
+        final_output=result.get("final_output") or "",
+        attempts=result.get("attempt", 0),
+        execution_time_sec=round(result.get("execution_time_sec", 0.0), 2),
+        tool_calls=result.get("tool_log", []),
+        evaluation=result.get("evaluation"),
+        learning_scheduled=req.learn,
+    )
+
+
+@app.post("/run/stream")
+def run_task_stream(req: TaskRequest, user_id: str = Depends(get_user_id)):
+    """Server-Sent Events: one event per finished graph step, then a final 'done' event."""
+    rate_limiter.check(user_id, settings.RATE_LIMIT_PER_MINUTE)
+    request_id = uuid.uuid4().hex[:12]
+
+    def events():
+        state: dict = {}
+        try:
+            # stream_mode="values" yields the full state after each step
+            for chunk in app.state.solve.stream(_initial_state(req, user_id), stream_mode="values"):
+                state = chunk
+                yield _sse("progress", {"attempt": chunk.get("attempt", 0),
+                                        "plan": chunk.get("plan", []),
+                                        "has_output": bool(chunk.get("final_output"))})
+            ev = state.get("evaluation")
+            yield _sse("done", {"request_id": request_id, "final_output": state.get("final_output"),
+                                "evaluation": ev.model_dump() if ev else None,
+                                "attempts": state.get("attempt", 0)})
+            if req.learn and state:
+                _run_learning(state)
+        except Exception:
+            logger.exception("[%s] streamed run failed", request_id)
+            yield _sse("error", {"request_id": request_id, "detail": "Agent execution failed."})
+
+    return StreamingResponse(events(), media_type="text/event-stream")
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@app.get("/memories", response_model=MemoryQueryResponse)
+def search_memories(
+    query: str = Query(..., min_length=2),
+    top_k: int = Query(3, ge=1, le=10),
+    user_id: str = Depends(get_user_id),
+):
+    """Search the caller's own memories (other users' memories are never returned)."""
+    services: AgentServices = app.state.services
+    ctx = services.memory.retrieve_context(query=query, top_k=top_k, user_id=user_id)
+    return MemoryQueryResponse(query=query, context=ctx.text or "No relevant memories.",
+                               memory_count=services.memory.store.count(user_id))
