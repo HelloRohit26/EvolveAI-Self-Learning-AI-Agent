@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -12,6 +12,9 @@ class TaskRequest(BaseModel):
     task: str = Field(..., min_length=3, max_length=8000, description="The task for EVOLVE AI to execute.")
     use_memory: bool = True
     learn: bool = True
+    mode: Optional[Literal["analyst", "general"]] = Field(
+        default=None, description="analyst = read-only SQL on the company database; general = maths and "
+                                  "code. Empty = the server default (ANALYST_MODE).")
     acceptance_checks: List[dict] = Field(
         default_factory=list, max_length=20,
         description="Objective rules the answer must pass (like CI/review). Failure messages are fed back "

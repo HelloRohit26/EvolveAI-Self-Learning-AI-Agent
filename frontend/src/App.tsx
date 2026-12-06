@@ -1,20 +1,47 @@
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchInfo, streamDashboard } from "./api";
+import { fetchInfo, streamDashboard, streamTask } from "./api";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { ChartPanel, PanelSkeleton } from "./components/ChartPanel";
+import { GeneralAnswer } from "./components/GeneralAnswer";
 import { InsightsPanel } from "./components/InsightsPanel";
 import { KpiCard } from "./components/KpiCard";
+import { ModeToggle } from "./components/ModeToggle";
 import { ReportView } from "./components/ReportView";
 import { RulesDrawer } from "./components/RulesDrawer";
-import type { Activity, AnalystEvent, AnalystInfo, Insights, Panel, PanelHeader } from "./types";
+import { EMPTY_GENERAL, reduceGeneral, startGeneral, type GeneralRun } from "./generalRun";
+import type { Activity, AnalystEvent, AnalystInfo, Insights, Mode, Panel, PanelHeader } from "./types";
 
-const SUGGESTIONS = [
-  "How did the Diwali season (Oct–Nov 2026) go compared to last year?",
-  "Give me a full business review of FY 2025-26",
-  "Which cities and categories drive revenue, and where are refunds hurting us?",
-  "How healthy is our customer base? Active customers, repeat buyers and churn risk",
-];
+const COPY: Record<Mode, { badge: string; line1: string; line2: string; sub: string; placeholder: string; suggestions: string[] }> = {
+  analyst: {
+    badge: "AI data analyst · Kirana Cart",
+    line1: "Ask a business question.",
+    line2: "Get a dashboard and a report.",
+    sub: "The analyst plans the analysis, queries the database (read-only), fixes its own mistakes, digs into anything unusual, and writes up what it found. Every number traces back to a SQL query.",
+    placeholder: "Ask anything about the business, e.g. “Why did refunds go up in November?”",
+    suggestions: [
+      "How did the Diwali season (Oct–Nov 2026) go compared to last year?",
+      "Give me a full business review of FY 2025-26",
+      "Which cities and categories drive revenue, and where are refunds hurting us?",
+      "How healthy is our customer base? Active customers, repeat buyers and churn risk",
+    ],
+  },
+  general: {
+    badge: "General agent · code, maths, anything",
+    line1: "Give it a task.",
+    line2: "It plans, tests and checks itself.",
+    sub: "The agent makes a plan, runs Python to test its code and the calculator for exact maths, grades its own answer, retries if it falls short, and keeps the lessons for next time.",
+    placeholder: "Give a task, e.g. “Write a function that checks if a string is a palindrome”",
+    suggestions: [
+      "Write a Python function that returns the n-th prime number, with tests",
+      "What is the EMI on a ₹25,00,000 loan at 8.5% a year for 20 years?",
+      "Write a function that merges overlapping intervals, and test it on edge cases",
+      "How many days are there between 15 Aug 1947 and 26 Jan 1950?",
+    ],
+  },
+};
+
+const savedMode = (localStorage.getItem("evolveai.mode") as Mode | null) ?? "analyst";
 
 interface RunState {
   question: string;
@@ -92,7 +119,9 @@ export default function App() {
   const [backendDown, setBackendDown] = useState(false);
   const [input, setInput] = useState("");
   const [useMemory, setUseMemory] = useState(true);
+  const [mode, setModeState] = useState<Mode>(savedMode === "general" ? "general" : "analyst");
   const [run, setRun] = useState<RunState>(EMPTY);
+  const [gen, setGen] = useState<GeneralRun>(EMPTY_GENERAL);
   const [running, setRunning] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [showReport, setShowReport] = useState(false);
@@ -100,8 +129,15 @@ export default function App() {
   const abort = useRef<AbortController | null>(null);
 
   const loadInfo = useCallback(() => {
-    fetchInfo().then((i) => { setInfo(i); setBackendDown(false); }).catch(() => setBackendDown(true));
-  }, []);
+    fetchInfo(mode).then((i) => { setInfo(i); setBackendDown(false); }).catch(() => setBackendDown(true));
+  }, [mode]);
+
+  const setMode = (m: Mode) => {
+    if (running) return;
+    localStorage.setItem("evolveai.mode", m);
+    setModeState(m);
+    setInput("");
+  };
   useEffect(loadInfo, [loadInfo]);
 
   useEffect(() => {
@@ -117,21 +153,31 @@ export default function App() {
     if (!q || running) return;
     abort.current?.abort();
     abort.current = new AbortController();
-    setRun({ ...EMPTY, question: q, activity: [act("status", "Starting the analysis")] });
     setSeconds(0);
     setRunning(true);
     setInput("");
     try {
-      await streamDashboard(q, useMemory, (ev) => setRun((s) => reduce(s, ev)), abort.current.signal);
+      if (mode === "analyst") {
+        setRun({ ...EMPTY, question: q, activity: [act("status", "Starting the analysis")] });
+        await streamDashboard(q, useMemory, (ev) => setRun((s) => reduce(s, ev)), abort.current.signal);
+      } else {
+        setGen(startGeneral(q));
+        await streamTask(q, "general", useMemory, (ev) => setGen((s) => reduceGeneral(s, ev)), abort.current.signal);
+      }
     } catch (e: any) {
-      if (e?.name !== "AbortError") setRun((s) => reduce(s, { type: "error", message: e?.message || "Could not reach the backend." }));
+      if (e?.name !== "AbortError") {
+        const message = e?.message || "Could not reach the backend.";
+        if (mode === "analyst") setRun((s) => reduce(s, { type: "error", message }));
+        else setGen((s) => reduceGeneral(s, { type: "error", detail: message }));
+      }
     } finally {
       setRunning(false);
       loadInfo();
     }
   };
 
-  const started = run.question !== "";
+  const started = mode === "analyst" ? run.question !== "" : gen.task !== "";
+  const copy = COPY[mode];
   const built = new Set(run.panels.map((p) => p.id));
   const pending = run.planned.filter((p) => !built.has(p.id) && !run.failed.includes(p.id));
   const kpis = run.panels.filter((p) => p.kind === "kpi");
@@ -147,22 +193,23 @@ export default function App() {
       </div>
 
       <header className="topbar no-print">
-        <div className="brand" onClick={() => !running && setRun(EMPTY)}>
+        <div className="brand" onClick={() => { if (!running) { setRun(EMPTY); setGen(EMPTY_GENERAL); } }}>
           <div className="logo">
             <svg viewBox="0 0 32 32" width="18" height="18"><path d="M7 22l6-7 5 4 7-10" stroke="white" strokeWidth="2.8" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </div>
-          <span>EvolveAI <b>Analyst</b></span>
+          <span>EvolveAI <b>{mode === "analyst" ? "Analyst" : "Agent"}</b></span>
         </div>
+        <ModeToggle mode={mode} onChange={setMode} disabled={running} />
         <div className="top-pills">
-          {info?.available && (
+          {mode === "analyst" && info?.available && (
             <span className="pill" title={info.tables.map((t) => `${t.name}: ${t.rows.toLocaleString("en-IN")} rows`).join("\n")}>
               <span className="dot live" /> {info.database} · {info.tables.length} tables
             </span>
           )}
           <button className="pill brain" onClick={() => setShowRules(true)}>
-            🧠 {rules.length} rule{rules.length === 1 ? "" : "s"} learned
+            🧠 {rules.length} {mode === "analyst" ? "rule" : "lesson"}{rules.length === 1 ? "" : "s"} learned
           </button>
-          <label className="switch" title="Apply the company rules learned from earlier corrections">
+          <label className="switch" title="Use what the agent learned from earlier tasks">
             <input type="checkbox" checked={useMemory} onChange={(e) => setUseMemory(e.target.checked)} disabled={running} />
             <span className="track"><span className="thumb" /></span>
             Memory
@@ -176,7 +223,7 @@ export default function App() {
           <button className="link" onClick={loadInfo}>retry</button>.
         </div>
       )}
-      {info && !info.available && (
+      {mode === "analyst" && info && !info.available && (
         <div className="banner no-print">
           No database yet. In <code>backend</code>, run <code>python data/make_demo_db.py</code> and restart the server.
         </div>
@@ -185,21 +232,20 @@ export default function App() {
       <LayoutGroup>
         <AnimatePresence mode="wait">
           {!started ? (
-            <motion.main key="hero" className="hero" exit={{ opacity: 0, y: -30 }} transition={{ duration: 0.35 }}>
+            <motion.main key={`hero-${mode}`} className="hero" exit={{ opacity: 0, y: -30 }} transition={{ duration: 0.35 }}>
               <motion.div className="hero-badge" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                AI data analyst · Kirana Cart
+                {copy.badge}
               </motion.div>
               <motion.h1 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05, duration: 0.7 }}>
-                Ask a business question.<br />
-                <span className="grad">Get a dashboard and a report.</span>
+                {copy.line1}<br />
+                <span className="grad">{copy.line2}</span>
               </motion.h1>
               <motion.p className="hero-sub" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>
-                The analyst plans the analysis, queries the database (read-only), fixes its own mistakes, digs into anything unusual,
-                and writes up what it found. Every number traces back to a SQL query.
+                {copy.sub}
               </motion.p>
-              <AskBox value={input} onChange={setInput} onAsk={ask} running={running} big />
+              <AskBox value={input} onChange={setInput} onAsk={ask} running={running} placeholder={copy.placeholder} big />
               <div className="suggestions">
-                {SUGGESTIONS.map((s, i) => (
+                {copy.suggestions.map((s, i) => (
                   <motion.button key={s} className="suggestion" onClick={() => ask(s)}
                     initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.07 }}
                     whileHover={{ y: -3 }}>
@@ -208,12 +254,22 @@ export default function App() {
                 ))}
               </div>
             </motion.main>
+          ) : mode === "general" ? (
+            <motion.main key="work-general" className="workspace" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
+              <ActivityFeed items={gen.activity} running={running} seconds={seconds} />
+              <section className="board">
+                <div className="board-top no-print">
+                  <AskBox value={input} onChange={setInput} onAsk={ask} running={running} placeholder={copy.placeholder} />
+                </div>
+                <GeneralAnswer run={gen} running={running} />
+              </section>
+            </motion.main>
           ) : (
             <motion.main key="work" className="workspace" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
               <ActivityFeed items={run.activity} running={running} seconds={seconds} />
               <section className="board">
                 <div className="board-top no-print">
-                  <AskBox value={input} onChange={setInput} onAsk={ask} running={running} />
+                  <AskBox value={input} onChange={setInput} onAsk={ask} running={running} placeholder={copy.placeholder} />
                 </div>
                 <div className="board-title">
                   <div className="eyebrow">{run.question}</div>
@@ -267,20 +323,20 @@ export default function App() {
             panels={run.panels} markdown={run.markdown} onClose={() => setShowReport(false)} />
         )}
       </AnimatePresence>
-      <AnimatePresence>{showRules && <RulesDrawer rules={rules} onClose={() => setShowRules(false)} />}</AnimatePresence>
+      <AnimatePresence>{showRules && <RulesDrawer rules={rules} mode={mode} onClose={() => setShowRules(false)} />}</AnimatePresence>
     </div>
   );
 }
 
-function AskBox({ value, onChange, onAsk, running, big }: {
-  value: string; onChange: (v: string) => void; onAsk: (q: string) => void; running: boolean; big?: boolean;
+function AskBox({ value, onChange, onAsk, running, placeholder, big }: {
+  value: string; onChange: (v: string) => void; onAsk: (q: string) => void; running: boolean; placeholder: string; big?: boolean;
 }) {
   return (
     <motion.form layoutId="askbox" className={`ask ${big ? "big" : ""}`} onSubmit={(e) => { e.preventDefault(); onAsk(value); }}>
       <input value={value} onChange={(e) => onChange(e.target.value)} disabled={running}
-        placeholder={running ? "The analyst is working…" : "Ask anything about the business, e.g. “Why did refunds go up in November?”"} />
+        placeholder={running ? "The agent is working…" : placeholder} />
       <button className="btn primary" disabled={running || !value.trim()}>
-        {running ? <span className="spinner light" /> : "Analyse"}
+        {running ? <span className="spinner light" /> : "Go"}
       </button>
     </motion.form>
   );

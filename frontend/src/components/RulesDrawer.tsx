@@ -1,8 +1,8 @@
 import { motion } from "framer-motion";
-import type { Rule } from "../types";
+import type { Mode, Rule } from "../types";
 
 /** What the analyst has learned about this company, from earlier corrections. */
-export function RulesDrawer({ rules, onClose }: { rules: Rule[]; onClose: () => void }) {
+export function RulesDrawer({ rules, mode, onClose }: { rules: Rule[]; mode: Mode; onClose: () => void }) {
   const facts = rules.filter((r) => r.type === "semantic");
   const habits = rules.filter((r) => r.type === "procedural");
   return (
@@ -22,15 +22,20 @@ export function RulesDrawer({ rules, onClose }: { rules: Rule[]; onClose: () => 
           </button>
         </div>
         <p className="muted">
-          Lessons kept from earlier corrections. They are applied to every dashboard, so the same mistake is not made twice.
+          {mode === "analyst"
+            ? "Lessons kept from earlier corrections. They are applied to every dashboard, so the same mistake is not made twice."
+            : "Lessons from earlier tasks: facts and better ways of working. Relevant ones are recalled for each new task."}
         </p>
-        {rules.length === 0 && (
+        {rules.length === 0 && mode === "general" && (
+          <div className="empty-rules">Nothing learned yet. Give the agent a few tasks: it reflects on each one and keeps what is worth remembering.</div>
+        )}
+        {rules.length === 0 && mode === "analyst" && (
           <div className="empty-rules">
             Nothing learned yet. Run <code>python -m src.analyst.onboard</code> in the backend folder to give the analyst its
             first week of practice questions with feedback.
           </div>
         )}
-        {facts.length > 0 && <div className="eyebrow">Company rules ({facts.length})</div>}
+        {facts.length > 0 && <div className="eyebrow">{mode === "analyst" ? "Company rules" : "Facts"} ({facts.length})</div>}
         {facts.map((r, i) => (
           <motion.div key={i} className="rule" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.04 * i }}>
             {r.text}

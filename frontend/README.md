@@ -1,7 +1,12 @@
 # EvolveAI Analyst: web app
 
-Ask a business question; watch the AI analyst plan, query, fix and analyse live, then
-read the dashboard and the report it produces.
+Two modes, switched with the toggle at the top (the choice is remembered):
+
+- **📊 Analyst**: ask a business question; watch the AI analyst plan, query, fix and
+  analyse live, then read the dashboard and the report it produces.
+- **💻 General**: give any task (code, maths, questions). Watch it recall memories,
+  plan, run Python and the calculator, grade its own answer, retry if needed, and
+  learn from the task. Answers render Markdown, code blocks with copy, and math.
 
 ```bash
 npm install
@@ -20,4 +25,6 @@ The backend must be running on port 8000 (`uvicorn src.api.app:app --port 8000` 
 | `src/components/ChartPanel.tsx` | Line/area, bar, horizontal bar, donut and table panels, plus loading skeletons |
 | `src/components/InsightsPanel.tsx` | Headline, findings and recommendations |
 | `src/components/ReportView.tsx` | Printable report; Download PDF uses the browser's print-to-PDF |
-| `src/components/RulesDrawer.tsx` | The company rules the analyst has learned |
+| `src/components/RulesDrawer.tsx` | What the agent has learned (database rules in Analyst mode, other lessons in General mode) |
+| `src/components/ModeToggle.tsx` | Analyst / General switch |
+| `src/components/GeneralAnswer.tsx`, `src/generalRun.ts` | General mode: live steps, plan, answer with self-check score, lessons learned |

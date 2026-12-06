@@ -33,7 +33,7 @@ export interface Insights {
   caveats: string[];
 }
 
-export type ActivityKind = "status" | "memory" | "plan" | "panel" | "repair" | "error" | "observe" | "insight" | "done";
+export type ActivityKind = "status" | "memory" | "plan" | "panel" | "repair" | "error" | "observe" | "insight" | "done" | "tool" | "check";
 
 export interface Activity {
   id: number;
@@ -59,4 +59,14 @@ export interface AnalystInfo {
 export interface AnalystEvent {
   type: string;
   [key: string]: any;
+}
+
+export type Mode = "analyst" | "general";
+
+export interface Evaluation {
+  passed: boolean;
+  overall_score: number;
+  accuracy_score: number;
+  quality_score: number;
+  feedback: string;
 }

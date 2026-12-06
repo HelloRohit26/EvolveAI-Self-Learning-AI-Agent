@@ -124,8 +124,8 @@ step. Unlimited thinking took over two minutes per step without better results.
 | Endpoint | |
 |---|---|
 | `GET /health` | liveness |
-| `POST /run` `{"task": "...", "use_memory": true, "learn": true}` | solve, return result, learn in the background |
-| `POST /run/stream` | same, as Server-Sent Events (`progress`, `done`, `error`) |
+| `POST /run` `{"task": "...", "mode": "general", "use_memory": true, "learn": true}` | solve, return result, learn in the background. `mode` is `analyst` (SQL tools) or `general` (Python, calculator); empty = `ANALYST_MODE` |
+| `POST /run/stream` | same, as Server-Sent Events: `step` (memory, plan, tool calls, self-check), `done`, `learned`, `error` |
 | `GET /memories?query=...` | search the caller's own memories |
 
 Send `X-API-Key` when `API_KEYS` is set. Each key gets its own memory namespace.

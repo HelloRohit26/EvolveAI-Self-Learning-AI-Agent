@@ -12,6 +12,8 @@ const ICON: Record<Activity["kind"], string> = {
   observe: "🔍",
   insight: "💡",
   done: "✦",
+  tool: "⚙",
+  check: "✓",
 };
 
 /** The agent's work, step by step, as it happens. */

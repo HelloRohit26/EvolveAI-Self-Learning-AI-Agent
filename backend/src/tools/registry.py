@@ -100,15 +100,30 @@ def make_sql_tools(db) -> List[BaseTool]:
     return [StructuredTool.from_function(f) for f in (list_tables, describe_table, run_sql)]
 
 
-def get_tools() -> List[BaseTool]:
-    s = get_settings()
-    if s.ANALYST_MODE and s.ANALYST_DB_PATH.exists():
-        from src.tools.sql_db import ReadOnlyDatabase
-
-        db = ReadOnlyDatabase(s.ANALYST_DB_PATH, timeout_sec=s.SQL_TIMEOUT_SEC, max_rows=s.SQL_MAX_ROWS)
-        # No Python tool here: it could open the database file directly and bypass read-only mode.
-        return [calculator, *make_sql_tools(db)]
+def general_tools() -> List[BaseTool]:
+    """General mode: maths, dates and (if enabled) running Python code."""
     tools: List[BaseTool] = [calculator, current_datetime]
-    if s.ENABLE_CODE_TOOL:
+    if get_settings().ENABLE_CODE_TOOL:
         tools.append(run_python_code)
     return tools
+
+
+def analyst_tools() -> List[BaseTool] | None:
+    """Analyst mode: read-only SQL on the analyst database. None if there is no database.
+    No Python tool here: it could open the database file directly and bypass read-only mode."""
+    s = get_settings()
+    if not s.ANALYST_DB_PATH.exists():
+        return None
+    from src.tools.sql_db import ReadOnlyDatabase
+
+    db = ReadOnlyDatabase(s.ANALYST_DB_PATH, timeout_sec=s.SQL_TIMEOUT_SEC, max_rows=s.SQL_MAX_ROWS)
+    return [calculator, *make_sql_tools(db)]
+
+
+def get_tools() -> List[BaseTool]:
+    """The default tool set, chosen by ANALYST_MODE (CLI and benchmark)."""
+    if get_settings().ANALYST_MODE:
+        tools = analyst_tools()
+        if tools is not None:
+            return tools
+    return general_tools()
