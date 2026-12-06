@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import type { GeneralRun } from "../generalRun";
+import { WaitingBuddy } from "./WaitingBuddy";
 
 function CodeBlock({ children, className }: { children?: React.ReactNode; className?: string }) {
   const [copied, setCopied] = useState(false);
@@ -89,10 +90,10 @@ export function GeneralAnswer({ run, running }: { run: GeneralRun; running: bool
         </motion.div>
       ) : (
         running && (
-          <div className="card answer-card skeleton-answer">
-            <div className="shimmer" />
-            <span className="spinner" /> Working on it…
-          </div>
+          <motion.div className="card answer-card skeleton-answer" initial={{ opacity: 0, y: 20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 140, damping: 18 }}>
+            <WaitingBuddy status={[...run.activity].reverse().find((a) => a.kind === "status")?.text ?? "Working on it"} />
+          </motion.div>
         )
       )}
 

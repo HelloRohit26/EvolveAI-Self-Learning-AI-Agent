@@ -1,13 +1,288 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c5cff'/><path d='M9 21l5-6 4 3 5-8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
-    <title>EvolveAI Analyst</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvolveAI Analyst · reads your data, checks its work</title>
+  <meta name="description" content="A data analyst agent that queries your database read-only, double-checks every number and remembers your company's rules." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='16' fill='%23141414'/><rect x='9' y='16' width='3.5' height='8' rx='1.5' fill='white'/><rect x='14.25' y='11' width='3.5' height='13' rx='1.5' fill='white'/><rect x='19.5' y='7' width='3.5' height='17' rx='1.5' fill='%23B6E36B'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Caveat:wght@500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/landing/landing.css" />
+</head>
+<body>
+
+  <!-- ================= NAV ================= -->
+  <header class="nav">
+    <a class="logo" href="#top" aria-label="EvolveAI Analyst, home">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="10" width="4" height="8" rx="2"/><rect x="8" y="5" width="4" height="13" rx="2"/><rect x="14" y="1" width="4" height="17" rx="2" class="hi"/></svg>
+      EA
+    </a>
+    <nav class="nav-pill" aria-label="Sections">
+      <a href="#statement">Approach</a>
+      <a href="#steps">Process</a>
+      <a href="#flow">Proof</a>
+      <a href="#safety">Safety</a>
+      <a href="#ask">Ask</a>
+    </nav>
+    <div class="nav-status">
+      <span class="dot"></span><span class="mono">agent online</span>
+      <a class="nav-btn" href="/app/">Open app</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= HERO (sticky, object comes apart on scroll) ================= -->
+    <section class="hero" id="top">
+      <div class="hero-sticky">
+        <div class="tokens" aria-hidden="true">
+          <span class="tok" style="--x:9%;--y:52%;--d:.6">SELECT</span>
+          <span class="tok" style="--x:16%;--y:34%;--d:.3">200 rows</span>
+          <span class="tok" style="--x:6%;--y:76%;--d:.9">GROUP BY</span>
+          <span class="tok" style="--x:22%;--y:88%;--d:.5">COUNT(*)</span>
+          <span class="tok" style="--x:27%;--y:68%;--d:.2">₹ paise</span>
+          <span class="tok" style="--x:82%;--y:30%;--d:.7">fy 25/26</span>
+          <span class="tok" style="--x:88%;--y:48%;--d:.4">+18.4%</span>
+          <span class="tok" style="--x:76%;--y:62%;--d:.8">p95 0.41s</span>
+          <span class="tok" style="--x:90%;--y:74%;--d:.3">✓ verified</span>
+          <span class="tok" style="--x:70%;--y:86%;--d:.6">.sql</span>
+          <span class="tok" style="--x:80%;--y:92%;--d:.2">mode=ro</span>
+          <span class="tok" style="--x:13%;--y:96%;--d:.7">avg()</span>
+        </div>
+
+        <div class="hero-copy">
+          <h1 class="display">
+            I read your data,<br />
+            <span class="grey">check it &amp; show the SQL.</span>
+          </h1>
+          <p class="hero-sub">Data analyst agent at EvolveAI. Read-only, still double-checks.</p>
+        </div>
+
+        <div class="stage-wrap">
+          <div class="ascii-stage" id="asciiStage" role="img" aria-label="A database drawn in code characters"></div>
+
+          <div class="annotation" aria-hidden="true">
+            <span>your database,<br />if we're being honest</span>
+            <svg viewBox="0 0 120 70"><path d="M4 10 C 40 4, 80 20, 108 56" /><path d="M96 54 L 109 58 L 108 44" /></svg>
+          </div>
+
+          <div class="bubble">
+            <button class="bubble-icon" type="button" id="spinBtn" aria-label="Run a query">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4 L15 10 L6 16 Z"/></svg>
+            </button>
+            <button class="bubble-text" type="button" id="bubbleBtn"><span id="bubbleText">Hi, I'm your analyst</span></button>
+          </div>
+
+          <div class="layer-label l1"><b>01</b> House rules <em>learned from you</em></div>
+          <div class="layer-label l2"><b>02</b> Your tables <em>read-only</em></div>
+          <div class="layer-label l3"><b>03</b> Answers <em>checked twice</em></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= STATEMENT ================= -->
+    <section class="statement" id="statement">
+      <p class="statement-lead reveal">I work on <span class="chip"><i class="db"></i>SQLite</span> today, tested on the <span class="chip"><i class="cart"></i>Kirana Cart</span> demo store.</p>
+      <h2 class="statement-big">
+        I <span class="pill blue" data-pop>ask</span> what you mean,<br />
+        <span class="pill pink" data-pop>query</span> the real tables,<br />
+        <span class="pill lime" data-pop>check</span> every number twice<br />
+        and change <span class="pill outline" data-pop>0 rows</span> doing it.
+      </h2>
+    </section>
+
+    <!-- ================= STEPS (sticky product mock) ================= -->
+    <section class="steps" id="steps">
+      <div class="steps-sticky">
+        <div class="steps-head">
+          <canvas class="obj-mini" id="miniDb" aria-hidden="true"></canvas>
+          <h2 class="display-2">Many questions,<br /><span class="grey">one job:</span> numbers you can trust.</h2>
+        </div>
+
+        <ol class="stepper" id="stepper">
+          <li data-step="0"><span class="ico">?</span>Ask</li>
+          <li data-step="1"><span class="ico">≡</span>Plan</li>
+          <li data-step="2"><span class="ico">{ }</span>Query</li>
+          <li data-step="3"><span class="ico">✓</span>Verify</li>
+          <li data-step="4"><span class="ico">★</span>Learn</li>
+        </ol>
+
+        <div class="mock" id="mock" data-step="0">
+          <div class="mock-bar">
+            <span class="mock-dots"><i></i><i></i><i></i></span>
+            <span class="mock-title">EvolveAI Analyst · Kirana Cart demo, sample numbers</span>
+            <span class="mock-chip" id="mockChip">10 new questions</span>
+          </div>
+          <div class="mock-body">
+            <aside class="mock-side">
+              <div class="side-brand">EvolveAI</div>
+              <a class="on">Ask</a><a>Dashboards</a><a>Rules <em>5</em></a><a>History</a><a>Tables</a>
+              <div class="side-user"><span>RM</span><div><b>Analyst</b><small>Kirana Cart · IN</small></div></div>
+            </aside>
+
+            <div class="mock-main">
+              <!-- panel 0/1: ask + plan -->
+              <div class="panel p-ask">
+                <p class="hello">Good morning. <span>What do you want to know?</span></p>
+                <div class="askbox"><span class="caret-line" id="askTyped"></span><b>Ask</b></div>
+                <ol class="plan">
+                  <li><i>1</i>Find the current orders table</li>
+                  <li><i>2</i>Sum delivered order value, in rupees</li>
+                  <li><i>3</i>Drop test accounts, subtract refunds</li>
+                  <li><i>4</i>Group by Indian financial year</li>
+                </ol>
+              </div>
+              <!-- panel 2: query -->
+              <div class="panel p-query">
+                <pre class="code"><span class="k">SELECT</span> strftime(<span class="s">'%Y-%m'</span>, v.created_at) <span class="k">AS</span> month,
+       <span class="f">SUM</span>(v.gross - <span class="f">COALESCE</span>(r.amount, 0)) / 100.0 <span class="k">AS</span> revenue
+<span class="k">FROM</span> order_value v
+<span class="k">LEFT JOIN</span> refunds r <span class="k">USING</span> (order_id)
+<span class="k">JOIN</span> customers c <span class="k">USING</span> (customer_id)
+<span class="k">WHERE</span> v.created_at <span class="k">BETWEEN</span> <span class="s">'2025-04-01'</span> <span class="k">AND</span> <span class="s">'2026-03-31'</span>
+  <span class="k">AND</span> v.status = <span class="s">'delivered'</span>
+  <span class="k">AND</span> c.email <span class="k">NOT LIKE</span> <span class="s">'%@kiranacart.test'</span>
+<span class="k">GROUP BY</span> month;</pre>
+                <div class="run"><span class="run-bar"><i></i></span><span class="mono">run_sql · 12 rows · 0.41s</span></div>
+              </div>
+              <!-- panel 3: verify -->
+              <div class="panel p-verify">
+                <div class="kpi">
+                  <small>Net revenue · FY 2025/26</small>
+                  <b>₹5,51,80,325</b>
+                  <span class="up">↑ ₹71,24,860 · 14.8% vs FY 24/25</span>
+                </div>
+                <div class="bars" id="verifyBars"></div>
+                <ul class="checks">
+                  <li><i>✓</i>Query ran, 12 rows</li>
+                  <li><i>✓</i>Totals reconcile with refunds table</li>
+                  <li><i>✓</i>Judge model agrees</li>
+                </ul>
+              </div>
+              <!-- panel 4: learn -->
+              <div class="panel p-learn">
+                <p class="hello">Rules I keep for next time</p>
+                <ul class="rules">
+                  <li><b>Money is stored in paise</b><span>divide by 100</span><em>new</em></li>
+                  <li><b>orders_v2 after June 2025</b><span>legacy table stopped</span><em>new</em></li>
+                  <li><b>Skip @kiranacart.test</b><span>40 QA accounts</span></li>
+                  <li><b>Delivered orders only</b><span>not cancelled, returned</span></li>
+                  <li><b>Year runs April to March</b><span>Indian FY</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- stakeholder notes -->
+          <div class="notes" id="notes"></div>
+        </div>
+
+        <p class="steps-caption" id="stepsCaption"></p>
+      </div>
+    </section>
+
+    <!-- ================= FLOW ================= -->
+    <section class="flow" id="flow">
+      <div class="wrap">
+        <h2 class="display-2 reveal">Question to proof,<br /><span class="grey">end to end.</span></h2>
+        <p class="lead reveal">Every question goes through the same six stops. Each one answers one doubt, because a wrong number in a board deck costs more than a slow one.</p>
+
+        <div class="journey reveal">
+          <svg class="journey-line" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20 H1000" /></svg>
+          <div class="stop"><b>01 · Connect</b><span>“What's even in here?”</span></div>
+          <div class="stop"><b>02 · Ask</b><span>“Can I just say it in English?”</span></div>
+          <div class="stop"><b>03 · Plan</b><span>“Which table is the real one?”</span></div>
+          <div class="stop leak"><b>04 · Query</b><span>“Why is revenue 100× bigger?”</span><i class="leak-tag">caught here</i></div>
+          <div class="stop"><b>05 · Verify</b><span>“Would finance sign this?”</span></div>
+          <div class="stop"><b>06 · Remember</b><span>“Will it make that mistake again?”</span></div>
+        </div>
+
+        <div class="grid4">
+          <article class="card reveal">
+            <div class="card-viz viz-trap"><span>orders</span><span class="dead">last row: Jun 2025</span><span>orders_v2</span><span class="live">live ✓</span></div>
+            <b class="num">01</b><h3>Find the trap</h3>
+            <p>Before any SQL, I look at the schema and sample rows. Stale tables and odd units show up here.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-viz viz-sql"><code>run_sql(…)</code><code class="x">DROP …</code><code>SELECT …</code></div>
+            <b class="num">02</b><h3>Query, read-only</h3>
+            <p>One statement per call, <code>SELECT</code> only. Slow queries get stopped, results get capped.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-viz viz-ab"><span class="a">executor</span><span class="vs">vs</span><span class="b">judge</span><span class="win">agree ✓</span></div>
+            <b class="num">03</b><h3>Check it twice</h3>
+            <p>Objective checks run first, then a separate judge model. A failed check always wins, and I try again.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-viz viz-mem"><span class="keep">✓ paise → ₹</span><span class="drop">✕ one-off guess</span><span class="keep">✓ FY Apr–Mar</span></div>
+            <b class="num">04</b><h3>Keep or forget</h3>
+            <p>Lessons stay only above a confidence bar. Memories that stop helping get pruned.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SAFETY ================= -->
+    <section class="safety" id="safety">
+      <div class="wrap split">
+        <div>
+          <h2 class="display-2 reveal">SQL is my canvas.<br /><span class="grey">The rules are still yours.</span></h2>
+          <p class="lead reveal">The database opens with <code>mode=ro</code> and an authorizer that only lets <code>SELECT</code> through. In analyst mode my Python tool is switched off, so nothing can sneak around that.</p>
+          <div class="switch3d reveal">
+            <canvas id="switchCanvas" aria-hidden="true"></canvas>
+            <button type="button" class="switch-hit" id="switchBtn" aria-label="Try to switch the database to write mode"></button>
+            <span class="sw-label ro">read-only</span><span class="sw-label rw">write</span>
+          </div>
+          <div class="hand reveal">go on, try to flip it ↑</div>
+        </div>
+        <div class="terminal reveal" id="terminal">
+          <div class="term-bar"><span class="mock-dots"><i></i><i></i><i></i></span><span class="mono">kirana_cart.db · mode=ro</span></div>
+          <ul class="term-log" id="termLog">
+            <li><code>DELETE FROM orders_v2;</code><b class="no">refused</b></li>
+            <li><code>DROP TABLE customers;</code><b class="no">refused</b></li>
+            <li><code>UPDATE products SET price = 0;</code><b class="no">refused</b></li>
+            <li><code>SELECT city, COUNT(*) FROM customers GROUP BY 1;</code><b class="ok">10 rows</b></li>
+          </ul>
+          <form class="term-input" id="termForm" autocomplete="off">
+            <span class="mono">❯</span>
+            <input id="termIn" class="mono" placeholder="type any SQL and press Enter" aria-label="Try a SQL statement" />
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ASK / CTA ================= -->
+    <section class="ask" id="ask">
+      <div class="wrap center">
+        <canvas class="obj-cta" id="ctaDb" aria-hidden="true"></canvas>
+        <h2 class="display reveal">Ask me something.<br /><span class="grey">I'll bring the SQL.</span></h2>
+        <div class="cta-main reveal">
+          <a class="cta-btn" href="/app/">
+            <span class="cta-live"><i></i>live</span>
+            Open the analyst
+            <span class="cta-arrow" aria-hidden="true">→</span>
+          </a>
+          <p class="cta-sub mono">This page is the intro. The real analyst lives in the app.</p>
+          <div class="hand hand-cta">I can't delete anything. Promise.</div>
+        </div>
+        <p class="ask-or mono">or get early access for your company</p>
+        <form class="ask-form small reveal" id="askForm" novalidate>
+          <input id="askEmail" type="email" placeholder="you@company.com" aria-label="Work email" required />
+          <button type="submit">Notify me</button>
+        </form>
+        <p class="ask-msg mono" id="askMsg" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap foot">
+      <span class="mono">© 2026 EvolveAI · Kirana Cart is a fictional demo store</span>
+      <span class="mono">made with SELECT, never DELETE</span>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/landing/main.js"></script>
+</body>
 </html>

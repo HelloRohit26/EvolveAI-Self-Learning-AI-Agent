@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef } from "react";
-import type { Activity } from "../types";
+import type { Activity, Mode } from "../types";
+import { Hero3D } from "./Hero3D";
 
 const ICON: Record<Activity["kind"], string> = {
   status: "◌",
@@ -17,20 +18,23 @@ const ICON: Record<Activity["kind"], string> = {
 };
 
 /** The agent's work, step by step, as it happens. */
-export function ActivityFeed({ items, running, seconds }: { items: Activity[]; running: boolean; seconds: number }) {
-  const end = useRef<HTMLDivElement>(null);
+export function ActivityFeed({ items, running, seconds, mode }: { items: Activity[]; running: boolean; seconds: number; mode: Mode }) {
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Scroll only the feed, never the page.
+    const el = list.current;
+    if (el) setTimeout(() => el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }), 60);
   }, [items.length]);
 
   return (
     <aside className="activity">
       <div className="activity-head">
+        <Hero3D mode={mode} busy={running} small className="activity-orb" />
         <span className={`pulse ${running ? "on" : ""}`} />
         <span>Agent activity</span>
         <span className="timer">{seconds.toFixed(0)}s</span>
       </div>
-      <div className="activity-list">
+      <div className="activity-list" ref={list} data-lenis-prevent>
         <AnimatePresence initial={false}>
           {items.map((a, i) => {
             const live = running && i === items.length - 1 && a.kind === "status";
@@ -59,7 +63,6 @@ export function ActivityFeed({ items, running, seconds }: { items: Activity[]; r
             );
           })}
         </AnimatePresence>
-        <div ref={end} />
       </div>
     </aside>
   );

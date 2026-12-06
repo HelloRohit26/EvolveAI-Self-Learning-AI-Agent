@@ -9,6 +9,7 @@ export function RulesDrawer({ rules, mode, onClose }: { rules: Rule[]; mode: Mod
     <motion.div className="drawer-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
       <motion.aside
         className="drawer"
+        data-lenis-prevent
         initial={{ x: 420 }}
         animate={{ x: 0 }}
         exit={{ x: 420 }}

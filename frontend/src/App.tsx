@@ -1,9 +1,11 @@
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import Lenis from "lenis";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchInfo, streamDashboard, streamTask } from "./api";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { ChartPanel, PanelSkeleton } from "./components/ChartPanel";
 import { GeneralAnswer } from "./components/GeneralAnswer";
+import { Hero3D } from "./components/Hero3D";
 import { InsightsPanel } from "./components/InsightsPanel";
 import { KpiCard } from "./components/KpiCard";
 import { ModeToggle } from "./components/ModeToggle";
@@ -12,12 +14,15 @@ import { RulesDrawer } from "./components/RulesDrawer";
 import { EMPTY_GENERAL, reduceGeneral, startGeneral, type GeneralRun } from "./generalRun";
 import type { Activity, AnalystEvent, AnalystInfo, Insights, Mode, Panel, PanelHeader } from "./types";
 
-const COPY: Record<Mode, { badge: string; line1: string; line2: string; sub: string; placeholder: string; suggestions: string[] }> = {
+const COPY: Record<Mode, { badge: string; line1: string; line2: string; sub: string; note: string; bubble: string; placeholder: string; suggestions: string[]; tokens: string[] }> = {
   analyst: {
     badge: "AI data analyst · Kirana Cart",
     line1: "Ask a business question.",
     line2: "Get a dashboard and a report.",
     sub: "The analyst plans the analysis, queries the database (read-only), fixes its own mistakes, digs into anything unusual, and writes up what it found. Every number traces back to a SQL query.",
+    note: "your data, read-only",
+    bubble: "every number is SQL",
+    tokens: ["SELECT sum(net_paise)", "GROUP BY city", "WHERE status = 'delivered'", "JOIN refunds r", "fy 2025-26", "LIMIT 25", "avg(order_value)", "COUNT(DISTINCT customer_id)", "ORDER BY 2 DESC", "→ drill down"],
     placeholder: "Ask anything about the business, e.g. “Why did refunds go up in November?”",
     suggestions: [
       "How did the Diwali season (Oct–Nov 2026) go compared to last year?",
@@ -31,6 +36,9 @@ const COPY: Record<Mode, { badge: string; line1: string; line2: string; sub: str
     line1: "Give it a task.",
     line2: "It plans, tests and checks itself.",
     sub: "The agent makes a plan, runs Python to test its code and the calculator for exact maths, grades its own answer, retries if it falls short, and keeps the lessons for next time.",
+    note: "plans, tests, retries",
+    bubble: "and it remembers",
+    tokens: ["def solve(n):", "assert f(3) == 7", "O(n log n)", "return memo[n]", "pytest -q", "EMI = P·r(1+r)ⁿ", "retry ×2", "score 0.93", "for i in range(n)", "✓ self-check"],
     placeholder: "Give a task, e.g. “Write a function that checks if a string is a palindrome”",
     suggestions: [
       "Write a Python function that returns the n-th prime number, with tests",
@@ -127,6 +135,20 @@ export default function App() {
   const [showReport, setShowReport] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const [curtain, setCurtain] = useState(true);
+  const lenisRef = useRef<Lenis | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setCurtain(false), 450);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return () => clearTimeout(t);
+    const lenis = new Lenis({ lerp: 0.09, smoothWheel: true, wheelMultiplier: 0.9 });
+    lenisRef.current = lenis;
+    let frame = requestAnimationFrame(function raf(time) {
+      lenis.raf(time);
+      frame = requestAnimationFrame(raf);
+    });
+    return () => { clearTimeout(t); cancelAnimationFrame(frame); lenis.destroy(); };
+  }, []);
 
   const loadInfo = useCallback(() => {
     fetchInfo(mode).then((i) => { setInfo(i); setBackendDown(false); }).catch(() => setBackendDown(true));
@@ -136,6 +158,7 @@ export default function App() {
     if (running) return;
     localStorage.setItem("evolveai.mode", m);
     setModeState(m);
+    toTop();
     setInput("");
   };
   useEffect(loadInfo, [loadInfo]);
@@ -148,12 +171,18 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
 
+  const toTop = () => {
+    if (lenisRef.current) lenisRef.current.scrollTo(0, { immediate: true });
+    else window.scrollTo(0, 0);
+  };
+
   const ask = async (question: string) => {
     const q = question.trim();
     if (!q || running) return;
     abort.current?.abort();
     abort.current = new AbortController();
     setSeconds(0);
+    toTop();
     setRunning(true);
     setInput("");
     try {
@@ -185,18 +214,29 @@ export default function App() {
   const rules = info?.rules ?? [];
 
   return (
-    <div className="app">
-      <div className="bg-orbs" aria-hidden>
-        <span className="orb o1" />
-        <span className="orb o2" />
-        <span className="orb o3" />
+    <div className={`app ${running ? "working" : ""}`}>
+      <AnimatePresence>
+        {curtain && (
+          <motion.div className="curtain" initial={{ y: 0 }} exit={{ y: "-100%" }} transition={{ duration: 0.8, ease: [0.76, 0, 0.24, 1] }}>
+            <motion.div className="curtain-mark" exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }}>
+              <Logo /> EvolveAI
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="tokens" aria-hidden>
+        {copy.tokens.map((t, i) => (
+          <span key={`${mode}-${t}`} className="tok"
+            style={{ "--x": `${[4, 78, 12, 86, 3, 72, 22, 90, 8, 64][i]}%`, "--y": `${[16, 12, 44, 38, 72, 66, 88, 84, 30, 92][i]}%`, "--d": (i % 5) / 4 } as React.CSSProperties}>
+            {t}
+          </span>
+        ))}
       </div>
 
       <header className="topbar no-print">
-        <div className="brand" onClick={() => { if (!running) { setRun(EMPTY); setGen(EMPTY_GENERAL); } }}>
-          <div className="logo">
-            <svg viewBox="0 0 32 32" width="18" height="18"><path d="M7 22l6-7 5 4 7-10" stroke="white" strokeWidth="2.8" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </div>
+        <div className="brand" onClick={() => { if (!running) { setRun(EMPTY); setGen(EMPTY_GENERAL); toTop(); } }}>
+          <div className="logo"><Logo /></div>
           <span>EvolveAI <b>{mode === "analyst" ? "Analyst" : "Agent"}</b></span>
         </div>
         <ModeToggle mode={mode} onChange={setMode} disabled={running} />
@@ -232,31 +272,43 @@ export default function App() {
       <LayoutGroup>
         <AnimatePresence mode="wait">
           {!started ? (
-            <motion.main key={`hero-${mode}`} className="hero" exit={{ opacity: 0, y: -30 }} transition={{ duration: 0.35 }}>
+            <motion.main key={`hero-${mode}`} className="hero" exit={{ opacity: 0, y: -40, filter: "blur(6px)" }} transition={{ duration: 0.4, ease: [0.76, 0, 0.24, 1] }}>
               <motion.div className="hero-badge" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 {copy.badge}
               </motion.div>
-              <motion.h1 initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05, duration: 0.7 }}>
-                {copy.line1}<br />
-                <span className="grad">{copy.line2}</span>
-              </motion.h1>
-              <motion.p className="hero-sub" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 }}>
+              <h1>
+                <Words text={copy.line1} delay={0.15} /><br />
+                <span className="grey"><Words text={copy.line2} delay={0.4} /></span>
+              </h1>
+              <motion.p className="hero-sub" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.75, duration: 0.6 }}>
                 {copy.sub}
               </motion.p>
+              <motion.div className="hero-stage" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.35, type: "spring", stiffness: 90, damping: 16 }}>
+                <Hero3D mode={mode} busy={running} className="hero-canvas" />
+                <div className="annotation">
+                  {copy.note}
+                  <svg viewBox="0 0 120 70"><path d="M4 10 C 40 4, 80 20, 108 56" /><path d="M96 54 L 109 58 L 108 44" /></svg>
+                </div>
+                <motion.div className="speech" initial={{ opacity: 0, scale: 0.6, rotate: -6 }} animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                  transition={{ delay: 1.1, type: "spring", stiffness: 260, damping: 14 }}>
+                  <span className="speech-icon">✦</span>
+                  <span className="speech-text">{copy.bubble}</span>
+                </motion.div>
+              </motion.div>
               <AskBox value={input} onChange={setInput} onAsk={ask} running={running} placeholder={copy.placeholder} big />
               <div className="suggestions">
                 {copy.suggestions.map((s, i) => (
                   <motion.button key={s} className="suggestion" onClick={() => ask(s)}
-                    initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.07 }}
-                    whileHover={{ y: -3 }}>
+                    initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.9 + i * 0.07, type: "spring", stiffness: 160, damping: 18 }}
+                    whileHover={{ y: -3, rotate: i % 2 ? 0.6 : -0.6 }} whileTap={{ scale: 0.98 }}>
                     {s}
                   </motion.button>
                 ))}
               </div>
             </motion.main>
           ) : mode === "general" ? (
-            <motion.main key="work-general" className="workspace" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
-              <ActivityFeed items={gen.activity} running={running} seconds={seconds} />
+            <motion.main key="work-general" className="workspace" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
+              <ActivityFeed items={gen.activity} running={running} seconds={seconds} mode={mode} />
               <section className="board">
                 <div className="board-top no-print">
                   <AskBox value={input} onChange={setInput} onAsk={ask} running={running} placeholder={copy.placeholder} />
@@ -265,8 +317,8 @@ export default function App() {
               </section>
             </motion.main>
           ) : (
-            <motion.main key="work" className="workspace" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }}>
-              <ActivityFeed items={run.activity} running={running} seconds={seconds} />
+            <motion.main key="work" className="workspace" initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}>
+              <ActivityFeed items={run.activity} running={running} seconds={seconds} mode={mode} />
               <section className="board">
                 <div className="board-top no-print">
                   <AskBox value={input} onChange={setInput} onAsk={ask} running={running} placeholder={copy.placeholder} />
@@ -339,5 +391,27 @@ function AskBox({ value, onChange, onAsk, running, placeholder, big }: {
         {running ? <span className="spinner light" /> : "Go"}
       </button>
     </motion.form>
+  );
+}
+
+function Logo() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden>
+      <rect x="2" y="10" width="4" height="8" rx="2" /><rect x="8" y="5" width="4" height="13" rx="2" /><rect x="14" y="1" width="4" height="17" rx="2" className="hi" />
+    </svg>
+  );
+}
+
+/** Headline words rise in one after another, with a little spring. */
+function Words({ text, delay = 0 }: { text: string; delay?: number }) {
+  return (
+    <>
+      {text.split(" ").map((w, i, all) => (
+        <motion.span key={`${w}-${i}`} className="word" initial={{ opacity: 0, y: "0.6em", rotate: 4 }} animate={{ opacity: 1, y: 0, rotate: 0 }}
+          transition={{ delay: delay + i * 0.06, type: "spring", stiffness: 180, damping: 18 }}>
+          {w}{i < all.length - 1 ? "\u00a0" : ""}
+        </motion.span>
+      ))}
+    </>
   );
 }

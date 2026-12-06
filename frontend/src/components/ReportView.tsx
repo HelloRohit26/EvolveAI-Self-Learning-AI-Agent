@@ -28,7 +28,7 @@ export function ReportView({ title, subtitle, question, insights, panels, markdo
   };
 
   return (
-    <motion.div className="report-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div className="report-overlay" data-lenis-prevent initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="report-actions no-print">
         <button className="btn" onClick={onClose}>
           ← Back to dashboard
