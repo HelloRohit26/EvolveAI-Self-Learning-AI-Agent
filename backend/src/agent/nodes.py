@@ -26,6 +26,26 @@ MEMORY_DISCLAIMER = (
 )
 
 
+ANALYST_PLANNER_HINT = (
+    "You are planning for a DATA ANALYST with read-only SQL access to the company database. "
+    "Typical plan: apply any company rules from memories; list tables; describe the relevant "
+    "tables (units, status values, date ranges, legacy vs current tables, test data); write and "
+    "run the query; sanity-check the result; report the number and the SQL used."
+)
+
+ANALYST_EXECUTOR_PROMPT = (
+    "You are a careful data analyst with READ-ONLY SQL access (SQLite) to the company database.\n"
+    "Rules of work:\n"
+    "1. Company rules in <memories> override your own assumptions - apply every relevant one.\n"
+    "2. Never guess what a column means: describe tables first. Check units (money may not be "
+    "in rupees), status values, date formats/ranges, legacy or duplicate tables and test/internal data.\n"
+    "3. Use SQL for all counting and arithmetic; use the calculator only for small follow-ups.\n"
+    "4. If a result looks odd (zero, negative, far too large), investigate before answering.\n"
+    "5. Final reply: a short answer, the exact final SQL in a ```sql block, any assumptions, and "
+    "the line the task asks for (e.g. 'FINAL ANSWER: <number>')."
+)
+
+
 class PlanOutput(BaseModel):
     steps: List[str] = Field(min_length=1, max_length=7, description="Ordered, concrete steps.")
 
@@ -56,6 +76,9 @@ class AgentNodes:
         self.s = services
         self.settings = get_settings()
 
+    def _is_analyst(self) -> bool:
+        return any(t.name == "run_sql" for t in self.s.tools)
+
     # ------------------------------------------------------------ solve phase
     def retrieve_memory(self, state: AgentState) -> dict:
         if not state.use_memory:
@@ -75,6 +98,7 @@ class AgentNodes:
         prompt = f"""You are the planner of an autonomous AI agent.
 Break the task into 2-6 concrete steps. The executor can call these tools: {tool_names}.
 Plan to use a tool whenever a step needs exact arithmetic or running/testing code.
+{ANALYST_PLANNER_HINT if self._is_analyst() else ""}
 {MEMORY_DISCLAIMER}
 
 <memories>{state.memory_context or "none"}</memories>
@@ -93,14 +117,20 @@ Plan to use a tool whenever a step needs exact arithmetic or running/testing cod
         feedback = ""
         if state.attempt_feedback:
             feedback = f"\n<fix_from_last_attempt>{state.attempt_feedback[-1]}</fix_from_last_attempt>"
+        system = ANALYST_EXECUTOR_PROMPT if self._is_analyst() else (
+            "You are the executor of an autonomous AI agent. Follow the plan step by step. "
+            "Use tools for exact arithmetic and to run/test any code before presenting it. "
+            "When you are done, reply with the complete final answer for the user "
+            "(put code in ```python blocks)."
+        )
         messages: list = [
-            SystemMessage(
-                "You are the executor of an autonomous AI agent. Follow the plan step by step. "
-                "Use tools for exact arithmetic and to run/test any code before presenting it. "
-                "When you are done, reply with the complete final answer for the user "
-                "(put code in ```python blocks)."
+            SystemMessage(system),
+            HumanMessage(
+                # The executor sees memories too: exact rules (formulas, table names) must not
+                # get lost in the planner's summary.
+                f"{MEMORY_DISCLAIMER}\n<memories>{state.memory_context or 'none'}</memories>\n"
+                f"<task>{state.task}</task>\n<plan>\n" + "\n".join(state.plan) + f"\n</plan>{feedback}"
             ),
-            HumanMessage(f"<task>{state.task}</task>\n<plan>\n" + "\n".join(state.plan) + f"\n</plan>{feedback}"),
         ]
 
         tool_log: List[str] = []

@@ -24,7 +24,11 @@ T = TypeVar("T", bound=BaseModel)
 TRANSIENT_CODES = {408, 429, 500, 502, 503, 504}
 _TRANSIENT_TEXT = re.compile(
     r"\b(408|429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|"
-    r"overloaded|high demand|timed? ?out|temporarily",
+    r"overloaded|high demand|timed? ?out|temporarily|"
+    # network trouble on our side (Wi-Fi drop, DNS failure, reset connections)
+    r"ConnectError|ConnectTimeout|ReadTimeout|WriteTimeout|PoolTimeout|ReadError|RemoteProtocolError|"
+    r"getaddrinfo|name or service not known|unreachable|connection (reset|refused|aborted)|"
+    r"forcibly closed|WinError 100\d\d",
     re.IGNORECASE,
 )
 

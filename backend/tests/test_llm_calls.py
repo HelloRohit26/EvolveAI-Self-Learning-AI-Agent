@@ -22,6 +22,11 @@ def test_is_transient():
     assert not is_transient(ProviderError(400, "INVALID_ARGUMENT"))
     assert not is_transient(ProviderError(401))
     assert not is_transient(ValueError("bad schema"))
+    # Real cases from a benchmark run when the Wi-Fi dropped (httpx errors are not ConnectionError)
+    ConnectError = type("ConnectError", (Exception,), {})
+    assert is_transient(ConnectError("[Errno 11001] getaddrinfo failed"))
+    assert is_transient(ConnectError("[WinError 10065] A socket operation was attempted to an unreachable host"))
+    assert is_transient(RuntimeError("[WinError 10054] An existing connection was forcibly closed"))
     # Real case: billing error whose help URL contains "project-unavailable"
     billing = RuntimeError(
         "Error calling model (PERMISSION_DENIED): 403 PERMISSION_DENIED. Your billing account has an "

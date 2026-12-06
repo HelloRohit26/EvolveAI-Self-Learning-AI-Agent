@@ -34,9 +34,16 @@ class Settings(BaseSettings):
     # --- Agent loop ---
     PASS_THRESHOLD: float = Field(0.7, ge=0.0, le=1.0)
     MAX_RETRIES: int = Field(2, ge=0, le=5)
-    MAX_TOOL_ITERATIONS: int = Field(6, ge=1, le=20)
+    MAX_TOOL_ITERATIONS: int = Field(12, ge=1, le=30)
     # Skip reflection/learning when the first attempt already scored this high.
     SKIP_REFLECTION_ABOVE: float = Field(0.9, ge=0.0, le=1.0)
+
+    # --- Data analyst ---
+    # When ANALYST_MODE is on and the database exists, the agent gets read-only SQL tools.
+    ANALYST_MODE: bool = True
+    ANALYST_DB_PATH: Path = BASE_DIR / "data" / "kirana_cart.db"
+    SQL_TIMEOUT_SEC: float = 10.0
+    SQL_MAX_ROWS: int = 50
 
     # --- Tools ---
     ENABLE_CODE_TOOL: bool = True

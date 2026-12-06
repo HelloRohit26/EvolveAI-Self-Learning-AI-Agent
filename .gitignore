@@ -22,3 +22,6 @@ backend/benchmarks/results/
 .claude/
 .DS_Store
 Thumbs.db
+
+# Generated demo database (python backend/data/make_demo_db.py)
+backend/data/*.db

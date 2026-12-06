@@ -5,7 +5,7 @@ import operator
 from datetime import datetime, timezone
 from typing import List
 
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool, StructuredTool, tool
 
 from src.config.settings import get_settings
 from src.tools.sandbox import run_python
@@ -80,8 +80,35 @@ def current_datetime() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def make_sql_tools(db) -> List[BaseTool]:
+    """Tools for exploring and querying a ReadOnlyDatabase."""
+
+    def list_tables() -> str:
+        """List every table with its row count and column names. Call this first."""
+        return "\n".join(f"- {name} ({count} rows): {', '.join(cols)}" for name, count, cols in db.tables())
+
+    def describe_table(table: str) -> str:
+        """Show a table's DDL, each column's type, distinct count, value list or min..max range,
+        and 3 sample rows. Use it to understand units, status values and date formats."""
+        return db.describe(table)
+
+    def run_sql(query: str) -> str:
+        """Run ONE read-only SQLite query (SELECT or WITH) and return the rows as a table.
+        Data changes are blocked. Use aggregates; at most a limited number of rows are returned."""
+        return db.query(query)
+
+    return [StructuredTool.from_function(f) for f in (list_tables, describe_table, run_sql)]
+
+
 def get_tools() -> List[BaseTool]:
+    s = get_settings()
+    if s.ANALYST_MODE and s.ANALYST_DB_PATH.exists():
+        from src.tools.sql_db import ReadOnlyDatabase
+
+        db = ReadOnlyDatabase(s.ANALYST_DB_PATH, timeout_sec=s.SQL_TIMEOUT_SEC, max_rows=s.SQL_MAX_ROWS)
+        # No Python tool here: it could open the database file directly and bypass read-only mode.
+        return [calculator, *make_sql_tools(db)]
     tools: List[BaseTool] = [calculator, current_datetime]
-    if get_settings().ENABLE_CODE_TOOL:
+    if s.ENABLE_CODE_TOOL:
         tools.append(run_python_code)
     return tools

@@ -12,6 +12,9 @@ Suites:
   private  rules of a fictional company that no model knows. Training tasks get reviewer
            feedback (acceptance checks); test tasks get none, so they pass only if the
            agent remembered the rule. This is where memory should make a real difference.
+  analyst  the product: business questions on the Kirana Cart database (read-only SQL tools).
+           Same train-with-feedback / test-without-feedback design, with company metric
+           definitions as the hidden rules. Answers come from reference SQL.
 
 Every run uses a fresh temporary memory folder, so your real memory is never touched.
 Results go to benchmarks/results/<timestamp>_<mode>.json.
@@ -52,7 +55,28 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 
-SUITE_FILES = {"general": "tasks.json", "private": "private_tasks.json"}
+SUITE_FILES = {"general": "tasks.json", "private": "private_tasks.json", "analyst": "analyst_tasks.json"}
+
+
+def resolve_reference_answers(tasks: list) -> None:
+    """Analyst tasks store reference SQL, not numbers: compute the expected answers from the
+    database now, so the answer key always matches the data. Builds the demo DB if missing."""
+    import sqlite3
+
+    from data.make_demo_db import build
+    from src.config.settings import get_settings
+
+    db_path = get_settings().ANALYST_DB_PATH
+    if not db_path.exists():
+        log(f"Building demo database at {db_path} ...")
+        build(db_path)
+    con = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    try:
+        for t in tasks:
+            if "reference_sql" in t:
+                t["check"]["expected"] = con.execute(t["reference_sql"]).fetchone()[0]
+    finally:
+        con.close()
 
 
 def task_checks(t: dict) -> list:
@@ -75,7 +99,26 @@ def load_tasks(limit: int = 0, only: str = "", suite: str = "general") -> tuple[
         test = [t for t in test if only in t["id"]]
     if limit:
         train, test = train[:limit], test[:limit]
+    if suite == "analyst":
+        resolve_reference_answers(train + test)
     return train, test
+
+
+def configure_for_suite(suite: str) -> None:
+    """Analyst suite: SQL tools on. Other suites: general tools (Python etc.), no database."""
+    import os
+
+    from src.config.settings import get_settings
+
+    os.environ["ANALYST_MODE"] = "true" if suite == "analyst" else "false"
+    get_settings.cache_clear()
+
+
+MAX_CONSECUTIVE_SKIPS = 3
+
+
+class ProviderUnavailable(RuntimeError):
+    """Several tasks in a row could not reach the LLM (internet or provider down)."""
 
 
 def run_tasks(agent, tasks, use_memory: bool, learn: bool, label: str, feedback: bool = False) -> list:
@@ -84,6 +127,7 @@ def run_tasks(agent, tasks, use_memory: bool, learn: bool, label: str, feedback:
     for i, t in enumerate(tasks, 1):
         start = time.perf_counter()
         output, ev, attempts, used_memories, error, skipped = "", None, 0, 0, None, False
+        tool_calls = 0
         for task_try in range(2):  # provider outage: wait and run the whole task once more
             try:
                 res = agent.invoke(AgentState(
@@ -93,6 +137,7 @@ def run_tasks(agent, tasks, use_memory: bool, learn: bool, label: str, feedback:
                 output, ev = res.get("final_output") or "", res.get("evaluation")
                 attempts, error = res.get("attempt", 0), None
                 used_memories = len(res.get("memory_ids") or [])
+                tool_calls = len(res.get("tool_log") or [])
                 break
             except Exception as e:  # noqa: BLE001 - record and keep going
                 error = f"{type(e).__name__}: {e}"
@@ -111,10 +156,13 @@ def run_tasks(agent, tasks, use_memory: bool, learn: bool, label: str, feedback:
         rows.append({
             "id": t["id"], "status": status, "passed": ok, "detail": detail, "judge_passed": judge_passed,
             "judge_score": ev.overall_score if ev else None, "attempts": attempts,
-            "memories_used": used_memories, "seconds": round(time.perf_counter() - start, 1),
+            "memories_used": used_memories, "tool_calls": tool_calls, "seconds": round(time.perf_counter() - start, 1),
         })
         log(f"  [{label} {i}/{len(tasks)}] {t['id']:<22} {status.upper()}  "
-            f"attempts={attempts} mem={used_memories} judge={'pass' if judge_passed else 'fail'}  {detail[:90]}")
+            f"attempts={attempts} mem={used_memories} tools={tool_calls} judge={'pass' if judge_passed else 'fail'}  {detail[:90]}")
+        recent = rows[-MAX_CONSECUTIVE_SKIPS:]
+        if len(recent) == MAX_CONSECUTIVE_SKIPS and all(r["status"] == "skip" for r in recent):
+            raise ProviderUnavailable(detail)
     return rows
 
 
@@ -131,6 +179,7 @@ def summarize(all_rows: list) -> dict:
         "judge_agreement": round(sum(r["passed"] == r["judge_passed"] for r in rows) / n, 3),
         "judge_false_pass": sum(r["judge_passed"] and not r["passed"] for r in rows),
         "avg_seconds": round(sum(r["seconds"] for r in rows) / n, 1),
+        "avg_tool_calls": round(sum(r.get("tool_calls", 0) for r in rows) / n, 1),
     }
 
 
@@ -150,7 +199,7 @@ def run_mode(mode: str, train: list, test: list, suite: str = "general") -> dict
         if mode == "learning":
             log("Training pass (building memory)...")
             result["train"] = summarize(run_tasks(agent, train, True, True, "train",
-                                                  feedback=(suite == "private")))
+                                                  feedback=(suite in ("private", "analyst"))))
             result["learned"] = learned_memories(services)
             log(f"Memories stored after training: {services.memory.store.count()} "
                 f"({len(result['learned'])} learned rules/strategies)")
@@ -187,28 +236,42 @@ def main() -> None:
     ap.add_argument("--only", default="", help="only tasks whose id contains this text")
     ap.add_argument("--suite", choices=list(SUITE_FILES), default="general")
     args = ap.parse_args()
+    configure_for_suite(args.suite)
 
     train, test = load_tasks(args.limit, args.only, args.suite)
     modes = ["baseline", "learning"] if args.mode == "both" else [args.mode]
     report: dict = {"started": datetime.now().isoformat(timespec="seconds"), "mode": args.mode, "suite": args.suite,
                     "repeats": args.repeats, "train_tasks": len(train), "test_tasks": len(test), "runs": []}
 
+    try:
+        run_all(report, args, train, test, modes)
+    except ProviderUnavailable as e:
+        log(f"\nSTOPPED: {MAX_CONSECUTIVE_SKIPS} tasks in a row could not reach the AI provider "
+            f"(internet or Google down). Results would be meaningless, so nothing was saved.\n"
+            f"Last error: {str(e)[:200]}\nCheck your connection and run the benchmark again.")
+        sys.exit(2)
+    finish(report, args, modes)
+
+
+def run_all(report: dict, args, train: list, test: list, modes: list) -> None:
     for r in range(1, args.repeats + 1):
         log(f"\n################ RUN {r}/{args.repeats} ################")
         report["runs"].append({mode: run_mode(mode, train, test, args.suite) for mode in modes})
 
+
+def finish(report: dict, args, modes: list) -> None:
     # Aggregate across repeats
     agg: dict = {}
     for mode in modes:
         sums = [run[mode]["summary"] for run in report["runs"]]
         agg[mode] = {k: mean_std([s[k] for s in sums]) for k in
-                     ("pass_rate", "first_try_pass_rate", "avg_attempts", "judge_agreement", "avg_seconds")}
+                     ("pass_rate", "first_try_pass_rate", "avg_attempts", "judge_agreement", "avg_seconds", "avg_tool_calls")}
         agg[mode]["judge_false_pass_total"] = sum(s["judge_false_pass"] for s in sums)
         agg[mode]["skipped_provider_errors_total"] = sum(s["skipped_provider_errors"] for s in sums)
     if len(modes) == 2:
         agg["learning_gain"] = {
             k: round(agg["learning"][k]["mean"] - agg["baseline"][k]["mean"], 3)
-            for k in ("pass_rate", "first_try_pass_rate", "avg_attempts", "avg_seconds")
+            for k in ("pass_rate", "first_try_pass_rate", "avg_attempts", "avg_seconds", "avg_tool_calls")
         }
     report["aggregate"] = agg
 
