@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     ANALYST_DB_PATH: Path = BASE_DIR / "data" / "kirana_cart.db"
     SQL_TIMEOUT_SEC: float = 10.0
     SQL_MAX_ROWS: int = 50
+    # Dashboards: cap the model's thinking per step (tokens). Unlimited thinking took 2+ minutes
+    # per step with no better result; 1024 keeps a full dashboard to about a minute or two.
+    DASHBOARD_THINKING_BUDGET: int = 1024
 
     # --- Tools ---
     ENABLE_CODE_TOOL: bool = True
@@ -90,7 +93,8 @@ def get_settings() -> Settings:
 
 
 @lru_cache(maxsize=8)
-def get_llm(temperature: float | None = None, model: str | None = None):
+def get_llm(temperature: float | None = None, model: str | None = None,
+            thinking_budget: int | None = None):
     """Create (and cache) a chat model. Fails only when actually called without a key."""
     from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -105,6 +109,8 @@ def get_llm(temperature: float | None = None, model: str | None = None):
     }
     if temperature is not None:
         kwargs["temperature"] = temperature
+    if thinking_budget is not None:
+        kwargs["thinking_budget"] = thinking_budget
     return ChatGoogleGenerativeAI(**kwargs)
 
 

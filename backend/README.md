@@ -75,6 +75,50 @@ open the file directly and bypass all of this.
 To use your own data, point `ANALYST_DB_PATH` at a SQLite file (absolute path).
 Set `ANALYST_MODE=false` to go back to the general tools.
 
+## Live dashboards and reports
+
+Ask a broad question (*"How did the Diwali season go compared to last year?"*) and
+the analyst builds a whole dashboard, live, in the web app (`../frontend`):
+
+```
+plan the dashboard (KPIs + charts, using learned company rules)
+  -> run each panel's SQL; if it fails or returns the wrong shape, fix the query and retry
+  -> look at the results, note what stands out, add drill-down panels that explain it
+  -> write headline, findings, recommendations and caveats -> full report
+```
+
+**The model never writes the numbers.** It writes SQL; the server runs it on the
+database and the results become the charts. Every panel has a "View SQL" button, and
+the report's appendix holds every query and its data, so any number can be checked.
+
+| Piece | Where |
+|---|---|
+| Pipeline | `src/analyst/dashboard.py` (`DashboardAgent.run` yields events) |
+| API | `POST /analyst/dashboard/stream` (Server-Sent Events), `GET /analyst/info` (tables and learned rules) |
+| UI | `frontend/`: React, Recharts, Framer Motion. Live agent activity, animated KPIs and charts, report with PDF and Markdown export |
+
+Give the analyst its company knowledge once with **onboarding**: it answers the
+analyst benchmark's practice questions with reviewer feedback and keeps the rules it
+learns (about 10 minutes):
+
+```bash
+python -m src.analyst.onboard
+```
+
+Without onboarding, dashboards still work, but the analyst does not know house rules
+such as "exclude internal test accounts". The Memory switch in the UI turns the
+learned rules on and off, so you can see the difference.
+
+Run the app (two terminals):
+
+```bash
+uvicorn src.api.app:app --port 8000          # in backend/
+npm install && npm run dev                    # in frontend/  ->  http://localhost:5173
+```
+
+`DASHBOARD_THINKING_BUDGET` (default 1024 tokens) caps how long the model thinks per
+step. Unlimited thinking took over two minutes per step without better results.
+
 ### API
 
 | Endpoint | |

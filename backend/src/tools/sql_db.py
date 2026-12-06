@@ -75,29 +75,45 @@ class ReadOnlyDatabase:
             return "\n".join(lines)
 
     # ----------------------------------------------------------- agent queries (guarded)
-    def query(self, sql: str) -> str:
-        sql = sql.strip().rstrip(";")
+    def query_rows(self, sql: str, max_rows: int | None = None) -> Tuple[List[str], List[tuple], bool]:
+        """Run one read-only statement. Returns (columns, rows, truncated); raises QueryError."""
+        limit = max_rows or self.max_rows
+        sql = sql.strip().rstrip(";").strip()
         if ";" in sql:
-            return "ERROR: run one statement at a time."
+            raise QueryError("run one statement at a time.")
         try:
             with self._connect(guarded=True) as con:
                 cur = con.execute(sql)
                 if cur.description is None:
-                    return "ERROR: only read queries (SELECT / WITH) are allowed."
+                    raise QueryError("only read queries (SELECT / WITH) are allowed.")
                 header = [d[0] for d in cur.description]
-                rows = cur.fetchmany(self.max_rows + 1)
+                rows = cur.fetchmany(limit + 1)
         except sqlite3.DatabaseError as e:
             msg = str(e)
             if "interrupted" in msg:
                 msg = f"query took longer than {self.timeout_sec}s and was stopped; simplify it"
             elif "not authorized" in msg:
                 msg = "not allowed: this database is read-only (SELECT / WITH only)"
-            return f"ERROR: {msg}"
-        truncated = len(rows) > self.max_rows
-        text = _markdown(header, rows[: self.max_rows])
+            raise QueryError(msg) from e
+        return header, [tuple(r) for r in rows[:limit]], len(rows) > limit
+
+    def query(self, sql: str) -> str:
+        try:
+            header, rows, truncated = self.query_rows(sql)
+        except QueryError as e:
+            return f"ERROR: {e}"
+        text = _markdown(header, rows)
         if truncated:
             text += f"\n... more rows not shown (limit {self.max_rows}); aggregate or add LIMIT."
         return text
+
+    def schema_overview(self) -> str:
+        """Description of every table, for prompts that need the whole picture at once."""
+        return "\n\n".join(self.describe(name) for name, _, _ in self.tables())
+
+
+class QueryError(ValueError):
+    """A query was refused or failed; the message is safe to show to the model."""
 
 
 def _markdown(header: list, rows: list) -> str:

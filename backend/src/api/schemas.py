@@ -46,3 +46,9 @@ class MemoryQueryResponse(BaseModel):
     query: str
     context: str
     memory_count: int
+
+
+class DashboardRequest(BaseModel):
+    question: str = Field(..., min_length=3, max_length=1000,
+                          description="A business question, e.g. 'How did the Diwali season go?'")
+    use_memory: bool = True
