@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="How the analyst works: recall, plan, query, repair, drill down, write insights, learn">
+  <style>
+    .f { font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+    .m { font-family: "Cascadia Code", Consolas, Menlo, monospace; }
+    .node { animation: pop 6s cubic-bezier(.34,1.56,.64,1) infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes pop { 0%, 100% { transform: scale(1); } 4% { transform: scale(1.08); } 9% { transform: scale(1); } }
+    .n2 { animation-delay: .85s; } .n3 { animation-delay: 1.7s; } .n4 { animation-delay: 2.55s; } .n5 { animation-delay: 3.4s; } .n6 { animation-delay: 4.25s; }
+    .flow { stroke-dasharray: 6 8; animation: dash 1s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -14; } }
+    .loop { stroke-dasharray: 6 8; animation: dash 1.4s linear infinite reverse; }
+  </style>
+  <rect width="1200" height="300" rx="28" fill="#EEF0FF"/>
+  <text x="40" y="46" class="m" font-size="13" font-weight="700" fill="#4B4BF5" letter-spacing="1">HOW THE ANALYST WORKS · LIVE OVER SERVER-SENT EVENTS</text>
+
+  <path id="track" d="M120 150 H1080" fill="none" stroke="#141414" stroke-opacity=".35" stroke-width="2.5" class="flow"/>
+  <path d="M1080 186 C 1080 262, 120 262, 120 186" fill="none" stroke="#E5489A" stroke-width="2.5" class="loop"/>
+  <text x="600" y="256" text-anchor="middle" class="f" font-size="14" font-weight="600" fill="#E5489A">learns company rules → recalls them next time</text>
+
+  <g class="f" text-anchor="middle">
+    <g class="node"><rect x="50" y="112" width="140" height="76" rx="18" fill="#fff" stroke="#141414" stroke-width="2"/><text x="120" y="146" font-size="18" font-weight="800" fill="#141414">1 · Recall</text><text x="120" y="168" font-size="12.5" fill="#5a5d70">learned rules</text></g>
+    <g class="node n2"><rect x="242" y="112" width="140" height="76" rx="18" fill="#4B4BF5" stroke="#141414" stroke-width="2"/><text x="312" y="146" font-size="18" font-weight="800" fill="#fff">2 · Plan</text><text x="312" y="168" font-size="12.5" fill="#fff" fill-opacity=".8">panels, layout, palette</text></g>
+    <g class="node n3"><rect x="434" y="112" width="140" height="76" rx="18" fill="#fff" stroke="#141414" stroke-width="2"/><text x="504" y="146" font-size="18" font-weight="800" fill="#141414">3 · Query</text><text x="504" y="168" font-size="12.5" fill="#5a5d70">read-only SQL</text></g>
+    <g class="node n4"><rect x="626" y="112" width="140" height="76" rx="18" fill="#E5489A" stroke="#141414" stroke-width="2"/><text x="696" y="146" font-size="18" font-weight="800" fill="#fff">4 · Repair</text><text x="696" y="168" font-size="12.5" fill="#fff" fill-opacity=".85">fixes its own errors</text></g>
+    <g class="node n5"><rect x="818" y="112" width="140" height="76" rx="18" fill="#fff" stroke="#141414" stroke-width="2"/><text x="888" y="146" font-size="18" font-weight="800" fill="#141414">5 · Dig in</text><text x="888" y="168" font-size="12.5" fill="#5a5d70">drill-downs, pins</text></g>
+    <g class="node n6"><rect x="1010" y="112" width="140" height="76" rx="18" fill="#B6E36B" stroke="#141414" stroke-width="2"/><text x="1080" y="146" font-size="18" font-weight="800" fill="#141414">6 · Report</text><text x="1080" y="168" font-size="12.5" fill="#141414" fill-opacity=".75">insights + PDF</text></g>
+  </g>
+
+  <circle r="9" fill="#141414" stroke="#B6E36B" stroke-width="3">
+    <animateMotion dur="5.1s" repeatCount="indefinite" path="M120 98 H1080" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines=".65 0 .35 1"/>
+  </circle>
+</svg>

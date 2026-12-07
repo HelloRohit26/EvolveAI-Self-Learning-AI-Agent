@@ -1,15 +1,26 @@
-# Runtime
-python-dotenv==1.2.4
-pydantic==2.14.4
-pydantic-settings==2.16.3
-google-genai==3.6.1
+# EvolveAI backend: Python 3.11+ (tested on 3.14)
+#   python -m venv venv
+#   venv\Scripts\activate        (Windows)  |  source venv/bin/activate  (macOS/Linux)
+#   pip install -r requirements.txt
+
+# --- LLM + agent graph ---
+google-genai==3.6.1              # Gemini client
 langchain-core==1.8.4
-langchain-google-genai==4.5.2
-langgraph==1.2.24
-chromadb==1.5.9
+langchain-google-genai==4.5.2    # structured output from Gemini
+langgraph==1.2.24                # the plan -> act -> check -> learn loop
+
+# --- Memory ---
+chromadb==1.5.9                  # long-term memory (rules and lessons the agent learns)
+
+# --- Config ---
+pydantic==2.14.4
+pydantic-settings==2.16.3        # settings read from .env
+python-dotenv==1.2.4             # lets pydantic-settings load .env
+
+# --- API (live dashboards over Server-Sent Events) ---
 fastapi==0.165.1
 uvicorn==0.55.0
 
-# Dev / tests
+# --- Dev / tests ---
 pytest==9.2.0
-httpx==0.28.1
+httpx==0.28.1                    # FastAPI TestClient
