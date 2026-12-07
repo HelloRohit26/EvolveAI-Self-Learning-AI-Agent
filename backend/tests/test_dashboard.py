@@ -2,8 +2,8 @@
 import pytest
 
 from data.make_demo_db import build
-from src.analyst.dashboard import DashboardAgent, check_shape
-from src.analyst.schemas import DashboardPlan, FollowUp, Insights, PanelPlan, SqlFix
+from src.analyst.dashboard import DashboardAgent, check_shape, valid_annotations
+from src.analyst.schemas import Annotation, DashboardPlan, FollowUp, Insights, PanelPlan, SqlFix
 from src.memory.manager import MemoryManager
 from src.tools.sql_db import QueryError, ReadOnlyDatabase
 
@@ -156,3 +156,73 @@ def test_python_join_is_not_a_sql_rule():
     from src.analyst.dashboard import is_data_rule
     assert not is_data_rule("When stripping whitespace, use ''.join(s.split()).", ["orders_v2"])
     assert not is_data_rule("In Python, build the query string with f-strings.", ["orders_v2"])
+
+
+def _p(kind, **kw):
+    return PanelPlan(id="p", kind=kind, title="t", why="w", sql="SELECT 1", **kw)
+
+
+def test_check_shape_rich_kinds():
+    gauge = _p("gauge")
+    assert check_shape(gauge, ["value", "target"], [(42.5, 60)]) is None
+    assert "exactly 1 row" in check_shape(gauge, ["value"], [(1,), (2,)])
+
+    combo = _p("combo", x="m", y=["rev", "growth"])
+    assert check_shape(combo, ["m", "rev", "growth"], [("2026-01", 10, 0.2)]) is None
+    assert "exactly 2" in check_shape(_p("combo", x="m", y=["rev"]), ["m", "rev"], [("a", 1)])
+
+    assert "2 or more" in check_shape(_p("stacked", x="m", y=["a"]), ["m", "a"], [("x", 1)])
+    assert check_shape(_p("stacked", x="m", y=["a", "b"]), ["m", "a", "b"], [("x", 1, 2)]) is None
+
+    radar = _p("radar", x="d", y=["s"])
+    assert "3-12" in check_shape(radar, ["d", "s"], [("a", 1), ("b", 2)])
+    assert check_shape(radar, ["d", "s"], [("a", 1), ("b", 2), ("c", 3)]) is None
+
+    scatter = _p("scatter", x="orders", y=["revenue"])
+    assert check_shape(scatter, ["label", "orders", "revenue"], [("Pune", 3, 9.5)]) is None
+    assert "numeric x" in check_shape(scatter, ["label", "orders", "revenue"], [("Pune", "three", 9.5)])
+
+    heat = _p("heatmap", x="weekday", group="city", y=["orders"])
+    assert check_shape(heat, ["weekday", "city", "orders"], [("Mon", "Pune", 4)]) is None
+    assert "group" in check_shape(_p("heatmap", x="weekday", y=["orders"]), ["weekday", "city", "orders"], [("Mon", "Pune", 4)])
+
+    assert "at most 8" in check_shape(_p("funnel", x="s", y=["n"]), ["s", "n"], [(str(i), i) for i in range(9)])
+    assert "at most 30" in check_shape(_p("treemap", x="s", y=["n"]), ["s", "n"], [(str(i), i) for i in range(31)])
+
+
+def test_annotations_only_pin_real_points():
+    built = [{"id": "trend", "kind": "line", "x": "month",
+              "data": {"columns": ["month", "rev"], "rows": [["2026-10", 5], ["2026-11", 9]]}},
+             {"id": "share", "kind": "donut", "x": "city",
+              "data": {"columns": ["city", "rev"], "rows": [["Pune", 3]]}}]
+    pins = valid_annotations([
+        Annotation(panel_id="trend", x="2026-11", note="Diwali peak"),
+        Annotation(panel_id="trend", x="2026-11", note="duplicate"),      # same point twice
+        Annotation(panel_id="trend", x="2027-01", note="made up month"),  # not in the data
+        Annotation(panel_id="share", x="Pune", note="donut"),             # kind cannot show pins
+        Annotation(panel_id="nope", x="2026-10", note="no panel"),
+    ], built)
+    assert pins == [{"panel_id": "trend", "x": "2026-11", "note": "Diwali peak"}]
+
+
+def test_plan_palette_sizes_and_pins_reach_the_ui(db):
+    plan = DashboardPlan(
+        title="T", subtitle="S", approach=["a"], palette="sunset",
+        panels=[PanelPlan(id="rev", kind="kpi", title="Revenue", why="w", sql=REVENUE, size="quarter"),
+                PanelPlan(id="trend", kind="line", title="Orders", why="w", sql=BY_MONTH, x="month",
+                          y=["orders"], size="full"),
+                PanelPlan(id="rev2", kind="gauge", title="Share", why="w", sql="SELECT 42.0 AS value", format="percent")])
+    llm = ScriptedLLM({
+        DashboardPlan: [plan],
+        FollowUp: [FollowUp(annotations=[Annotation(panel_id="trend", x="2026-10", note="Festive jump"),
+                                         Annotation(panel_id="trend", x="1999-01", note="fake")])],
+        Insights: [_insights()],
+    })
+    events = list(DashboardAgent(llm, db).run("q", use_memory=False))
+    first = next(e for e in events if e["type"] == "plan")
+    assert first["palette"] == "sunset"
+    assert [p["size"] for p in first["panels"]] == ["quarter", "full", "half"]
+    pins = next(e for e in events if e["type"] == "annotations")["items"]
+    assert pins == [{"panel_id": "trend", "x": "2026-10", "note": "Festive jump"}]
+    gauge = next(e["panel"] for e in events if e["type"] == "panel" and e["panel"]["kind"] == "gauge")
+    assert gauge["y"] == ["value"] and gauge["data"]["rows"] == [[42.0]]

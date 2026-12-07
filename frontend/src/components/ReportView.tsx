@@ -14,8 +14,8 @@ interface Props {
 
 /** A printable analyst report. "Download PDF" uses the browser's print-to-PDF. */
 export function ReportView({ title, subtitle, question, insights, panels, markdown, onClose }: Props) {
-  const kpis = panels.filter((p) => p.kind === "kpi");
-  const others = panels.filter((p) => p.kind !== "kpi");
+  const kpis = panels.filter((p) => p.kind === "kpi" || p.kind === "gauge");
+  const others = panels.filter((p) => p.kind !== "kpi" && p.kind !== "gauge");
 
   const downloadMd = () => {
     const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));

@@ -1,7 +1,9 @@
 import { animate, motion } from "framer-motion";
 import { useEffect, useRef } from "react";
 import { formatValue } from "../format";
+import { panelSize } from "../palettes";
 import type { Panel } from "../types";
+import { PanelCard } from "./PanelCard";
 import { SqlToggle } from "./SqlToggle";
 
 /** A headline number that counts up from zero, with the change against `previous` if given. */
@@ -28,13 +30,7 @@ export function KpiCard({ panel, index }: { panel: Panel; index: number }) {
   }, [value, panel.format]);
 
   return (
-    <motion.div
-      className="card kpi"
-      layout
-      initial={{ opacity: 0, y: 24, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.6, delay: index * 0.05, ease: [0.16, 1, 0.3, 1] }}
-    >
+    <PanelCard id={panel.id} size={panelSize(panel)} index={index} className="kpi" tilt={7}>
       <div className="kpi-glow" />
       <div className="kpi-label">{panel.title}</div>
       <span className="kpi-value" ref={ref}>
@@ -56,6 +52,6 @@ export function KpiCard({ panel, index }: { panel: Panel; index: number }) {
         )}
       </div>
       <SqlToggle panel={panel} />
-    </motion.div>
+    </PanelCard>
   );
 }

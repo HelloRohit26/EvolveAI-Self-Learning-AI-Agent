@@ -11,6 +11,7 @@
   panel         a finished panel with its data and SQL
   panel_error   a panel that could not be built (after repairs)
   observations  what stood out, before drilling down
+  annotations   short notes pinned to notable points on charts (checked against the data)
   insights      headline, summary, findings, recommendations, caveats
   done          the full report in Markdown, plus timing
 """
@@ -20,7 +21,7 @@ import time
 from datetime import datetime
 from typing import Iterator, List, Optional
 
-from src.analyst.schemas import DashboardPlan, FollowUp, Insights, PanelPlan, SqlFix
+from src.analyst.schemas import Annotation, DashboardPlan, FollowUp, Insights, PanelPlan, SqlFix
 from src.config.llm_calls import structured_invoke
 from src.memory.manager import MemoryManager
 from src.tools.sql_db import QueryError, ReadOnlyDatabase
@@ -31,6 +32,11 @@ MAX_REPAIRS = 2
 CHART_MAX_ROWS = 120
 TABLE_MAX_ROWS = 25
 DONUT_MAX_SLICES = 12
+TREEMAP_MAX_ITEMS = 30
+FUNNEL_MAX_STAGES = 8
+HEATMAP_MAX_CELLS = 200
+ANNOTATABLE = {"line", "area", "bar", "hbar", "stacked", "combo"}
+SINGLE_ROW = {"kpi", "gauge"}
 HOUSE_RULES_MAX = 15
 
 RULES_OF_WORK = """Rules of work for every query:
@@ -44,6 +50,12 @@ RULES_OF_WORK = """Rules of work for every query:
 - Rankings / categories: ORDER BY the value DESC, LIMIT 12 at most.
 - kpi panels return exactly ONE row with a numeric column named `value`, and may add a numeric
   column `previous` (same metric for the previous comparable period) to show the change.
+- gauge panels return ONE row with a numeric `value` (a percentage, 0-100) and may add `target`.
+- combo: exactly two y columns, y[0] drawn as bars and y[1] as a line (it gets its own axis).
+- stacked: two or more y columns that add up to a whole per x.
+- scatter: x and y are both numeric; add a `label` column to name each point.
+- heatmap: x (columns), group (rows) and exactly one numeric y, at most 200 rows.
+- funnel: stages in order (ORDER BY the stage order), one y, at most 8 stages.
 - Give result columns short snake_case aliases; `x` and `y` must name result columns exactly."""
 
 MEMORY_NOTE = ("<company_rules> holds lessons learned from earlier corrections. Treat it as "
@@ -70,6 +82,7 @@ class DashboardAgent:
         yield _status("Planning the dashboard")
         plan = self._plan(question, rules, schema)
         yield {"type": "plan", "title": plan.title, "subtitle": plan.subtitle, "approach": plan.approach,
+               "palette": plan.palette,
                "panels": [_panel_header(p) for p in plan.panels]}
 
         built: List[dict] = []
@@ -81,6 +94,9 @@ class DashboardAgent:
             follow = self._follow_up(question, rules, schema, built)
             if follow.observations:
                 yield {"type": "observations", "items": follow.observations}
+            pins = valid_annotations(follow.annotations, built)
+            if pins:
+                yield {"type": "annotations", "items": pins}
             extra = _unique_ids(follow.panels, {b["id"] for b in built})
             if extra:
                 yield {"type": "plan_extended", "panels": [_panel_header(p, drilldown=True) for p in extra]}
@@ -130,9 +146,17 @@ class DashboardAgent:
         prompt = f"""You are a senior data analyst. Design a dashboard that answers the question below
 for a business audience, using the company's SQLite database.
 
-Good dashboards: 3-4 kpi panels first (the headline numbers), then 3-5 charts that explain
-them (a trend over time, a breakdown by the most relevant dimension, a ranking), each panel
-answering a different question. Pick the chart kind that fits the data.
+Design it like a sharp analyst who also has taste. Every question deserves its own dashboard,
+not a template:
+- Start with 2-4 headline numbers (kpi, or gauge for a rate such as repeat rate or refund rate).
+- Then 3-6 charts, each answering a different question. Choose the most expressive kind for the
+  data and the story: use at least 4 different chart kinds across the dashboard, and prefer the
+  richer kinds (combo, stacked, treemap, funnel, radar, scatter, heatmap) whenever they fit
+  better than a plain bar or line. Never use a kind just to be different if it misleads.
+- Lay it out as a bento grid of 12 columns: give each panel a size (quarter = 3, third = 4,
+  half = 6, two_thirds = 8, full = 12) so each row adds up to 12. Give the chart that best
+  answers the question two_thirds or full.
+- Pick the palette that fits the topic's mood.
 
 {RULES_OF_WORK}
 
@@ -155,7 +179,7 @@ answering a different question. Pick the chart kind that fits the data.
         for attempt in range(MAX_REPAIRS + 1):
             problem, data = self._execute(p)
             if problem is None:
-                panel = {**_panel_header(p, drilldown), "sql": p.sql, "x": p.x, "y": data["y"],
+                panel = {**_panel_header(p, drilldown), "sql": p.sql, "x": p.x, "y": data["y"], "group": p.group,
                          "format": p.format, "data": data, "repairs": repairs}
                 built.append(panel)
                 yield {"type": "panel", "panel": panel}
@@ -183,16 +207,17 @@ answering a different question. Pick the chart kind that fits the data.
         problem = check_shape(p, cols, rows)
         if problem:
             return problem, None
-        y = p.y if p.kind != "kpi" else ["value"]
-        if p.kind not in ("kpi", "table") and not y:
-            y = [c for i, c in enumerate(cols) if c != p.x and all(_is_num(r[i]) for r in rows)]
+        y = p.y if p.kind not in SINGLE_ROW else ["value"]
+        if p.kind not in SINGLE_ROW and p.kind != "table" and not y:
+            y = [c for i, c in enumerate(cols)
+                 if c not in (p.x, p.group, "label") and all(_is_num(r[i]) for r in rows)]
         return None, {"columns": cols, "rows": [list(r) for r in rows], "truncated": truncated, "y": y}
 
     def _repair(self, p: PanelPlan, problem: str, rules: List[str], schema: str) -> SqlFix:
         prompt = f"""A dashboard panel's query needs fixing.
 
 Panel: {p.kind} - "{p.title}" ({p.why})
-Expected columns: x = {p.x or '(none)'}, y = {p.y or ['value'] if p.kind == 'kpi' else p.y}
+Expected columns: x = {p.x or '(none)'}, y = {['value'] if p.kind in SINGLE_ROW else p.y}{f', group = {p.group}' if p.group else ''}
 Current SQL:
 {p.sql}
 
@@ -219,8 +244,10 @@ Look for what a sharp analyst would question: sudden jumps or drops, an outlier 
 a share that changed, refunds or cancellations that are high, something that contradicts
 another panel. Note up to 5 observations with the numbers. If something needs explaining,
 add up to 3 drill-down panels whose queries explain WHY (break it down by the dimension
-most likely to explain it). Do not repeat panels that already exist. If nothing stands out,
-return no panels.
+most likely to explain it), using the chart kind that shows the reason best. Do not repeat
+panels that already exist. If nothing stands out, return no panels.
+Also pin up to 4 short notes (annotations) on the most notable points of existing line, area,
+bar, hbar, stacked or combo panels; x must be a value that appears in that panel's results.
 
 {RULES_OF_WORK}
 
@@ -284,11 +311,11 @@ def check_shape(p: PanelPlan, cols: List[str], rows: List[tuple]) -> Optional[st
     """Does the result fit the panel? Returns a problem description, or None."""
     if not rows:
         return "the query returned 0 rows; check the filters, date format and table choice"
-    if p.kind == "kpi":
+    if p.kind in SINGLE_ROW:
         if "value" not in cols:
-            return f"a kpi query must return a column named `value`; it returned {cols}"
+            return f"a {p.kind} query must return a column named `value`; it returned {cols}"
         if len(rows) != 1:
-            return f"a kpi query must return exactly 1 row; it returned {len(rows)}"
+            return f"a {p.kind} query must return exactly 1 row; it returned {len(rows)}"
         v = rows[0][cols.index("value")]
         if not _is_num(v) or v is None:
             return f"`value` must be a number; got {v!r}"
@@ -300,14 +327,63 @@ def check_shape(p: PanelPlan, cols: List[str], rows: List[tuple]) -> Optional[st
     missing = [c for c in p.y if c not in cols]
     if missing:
         return f"y column(s) {missing} are not in the result columns {cols}"
-    ys = p.y or [c for c in cols if c != p.x]
+    ys = p.y or [c for c in cols if c not in (p.x, p.group, "label")]
     for c in ys:
         i = cols.index(c)
         if not all(_is_num(r[i]) for r in rows):
             return f"y column {c!r} must be numeric in every row"
     if p.kind == "donut" and len(rows) > DONUT_MAX_SLICES:
         return f"a donut needs at most {DONUT_MAX_SLICES} slices; got {len(rows)} (group the rest as 'Other' or use bar)"
+    return _check_kind(p, cols, rows, ys)
+
+
+def _check_kind(p: PanelPlan, cols: List[str], rows: List[tuple], ys: List[str]) -> Optional[str]:
+    """Extra rules for the richer chart kinds."""
+    n = len(rows)
+    if p.kind == "combo" and len(ys) != 2:
+        return f"a combo needs exactly 2 y columns (bars, then line); got {ys}"
+    if p.kind == "stacked" and len(ys) < 2:
+        return f"a stacked chart needs 2 or more y columns; got {ys}"
+    if p.kind in ("treemap", "funnel", "heatmap") and len(ys) != 1:
+        return f"a {p.kind} needs exactly 1 y column; got {ys}"
+    if p.kind == "treemap" and n > TREEMAP_MAX_ITEMS:
+        return f"a treemap needs at most {TREEMAP_MAX_ITEMS} items; got {n}"
+    if p.kind == "funnel" and n > FUNNEL_MAX_STAGES:
+        return f"a funnel needs at most {FUNNEL_MAX_STAGES} stages; got {n}"
+    if p.kind == "radar" and not 3 <= n <= 12:
+        return f"a radar needs 3-12 rows (one per dimension); got {n}"
+    if p.kind == "radar" and len(ys) > 3:
+        return f"a radar shows at most 3 series; got {ys}"
+    if p.kind == "scatter":
+        i = cols.index(p.x)
+        if not all(_is_num(r[i]) for r in rows):
+            return f"a scatter needs a numeric x column; {p.x!r} is not numeric"
+    if p.kind == "heatmap":
+        if not p.group or p.group not in cols:
+            return f"a heatmap needs `group` set to a result column for the rows; got {p.group!r}, columns {cols}"
+        if n > HEATMAP_MAX_CELLS:
+            return f"a heatmap needs at most {HEATMAP_MAX_CELLS} rows; got {n}"
     return None
+
+
+def valid_annotations(items: List[Annotation], built: List[dict]) -> List[dict]:
+    """Keep only notes pinned to a real point: the panel exists, can show pins, and has that x."""
+    panels = {b["id"]: b for b in built}
+    out, seen = [], set()
+    for a in items:
+        b = panels.get(a.panel_id)
+        if not b or b["kind"] not in ANNOTATABLE or not a.note.strip():
+            continue
+        d = b["data"]
+        if b["x"] not in d["columns"]:
+            continue
+        i = d["columns"].index(b["x"])
+        match = next((r[i] for r in d["rows"] if str(r[i]) == a.x.strip()), None)
+        if match is None or (a.panel_id, str(match)) in seen:
+            continue
+        seen.add((a.panel_id, str(match)))
+        out.append({"panel_id": a.panel_id, "x": match, "note": a.note.strip()[:40]})
+    return out
 
 
 def _is_num(v) -> bool:
@@ -326,7 +402,7 @@ def _unique_ids(panels: List[PanelPlan], taken: set) -> List[PanelPlan]:
 
 
 def _panel_header(p: PanelPlan, drilldown: bool = False) -> dict:
-    return {"id": p.id, "kind": p.kind, "title": p.title, "why": p.why, "drilldown": drilldown}
+    return {"id": p.id, "kind": p.kind, "title": p.title, "why": p.why, "size": p.size, "drilldown": drilldown}
 
 
 def _status(message: str, **extra) -> dict:

@@ -3,6 +3,7 @@ import Lenis from "lenis";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchInfo, streamDashboard, streamTask } from "./api";
 import { ActivityFeed } from "./components/ActivityFeed";
+import { AnalystBuddy } from "./components/AnalystBuddy";
 import { ChartPanel, PanelSkeleton } from "./components/ChartPanel";
 import { GeneralAnswer } from "./components/GeneralAnswer";
 import { Hero3D } from "./components/Hero3D";
@@ -12,7 +13,8 @@ import { ModeToggle } from "./components/ModeToggle";
 import { ReportView } from "./components/ReportView";
 import { RulesDrawer } from "./components/RulesDrawer";
 import { EMPTY_GENERAL, reduceGeneral, startGeneral, type GeneralRun } from "./generalRun";
-import type { Activity, AnalystEvent, AnalystInfo, Insights, Mode, Panel, PanelHeader } from "./types";
+import { PALETTES, PaletteContext, panelSize } from "./palettes";
+import type { Activity, AnalystEvent, AnalystInfo, Annotation, Insights, Mode, PaletteName, Panel, PanelHeader } from "./types";
 
 const COPY: Record<Mode, { badge: string; line1: string; line2: string; sub: string; note: string; bubble: string; placeholder: string; suggestions: string[]; tokens: string[] }> = {
   analyst: {
@@ -62,11 +64,13 @@ interface RunState {
   markdown: string;
   activity: Activity[];
   error: string;
+  palette: PaletteName;
+  pins: Annotation[];
 }
 
 const EMPTY: RunState = {
   question: "", title: "", subtitle: "", planned: [], panels: [], failed: [],
-  insights: null, markdown: "", activity: [], error: "",
+  insights: null, markdown: "", activity: [], error: "", palette: "indigo", pins: [],
 };
 
 let nextId = 1;
@@ -94,6 +98,7 @@ function reduce(s: RunState, ev: AnalystEvent): RunState {
     case "plan":
       return {
         ...s, title: ev.title, subtitle: ev.subtitle, planned: ev.panels,
+        palette: ev.palette in PALETTES ? ev.palette : "indigo",
         activity: push(act("plan", `Planned ${ev.panels.length} panels`, ev.approach)),
       };
     case "plan_extended":
@@ -107,6 +112,10 @@ function reduce(s: RunState, ev: AnalystEvent): RunState {
       return { ...s, failed: [...s.failed, ev.id], activity: push(act("error", `Skipped "${ev.title}": ${clip(ev.error, 90)}`)) };
     case "observations":
       return { ...s, activity: push(act("observe", "Something stood out, digging deeper", ev.items.map((o: string) => clip(o, 140)))) };
+    case "annotations":
+      return ev.items?.length
+        ? { ...s, pins: [...s.pins, ...ev.items], activity: push(act("observe", `Pinned ${ev.items.length} note${ev.items.length > 1 ? "s" : ""} on the charts`, ev.items.map((a: Annotation) => clip(`${a.x}: ${a.note}`)))) }
+        : s;
     case "insights":
       return {
         ...s,
@@ -139,7 +148,7 @@ export default function App() {
   const lenisRef = useRef<Lenis | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setCurtain(false), 450);
+    const t = setTimeout(() => setCurtain(false), 820);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return () => clearTimeout(t);
     const lenis = new Lenis({ lerp: 0.09, smoothWheel: true, wheelMultiplier: 0.9 });
     lenisRef.current = lenis;
@@ -209,20 +218,18 @@ export default function App() {
   const copy = COPY[mode];
   const built = new Set(run.panels.map((p) => p.id));
   const pending = run.planned.filter((p) => !built.has(p.id) && !run.failed.includes(p.id));
-  const kpis = run.panels.filter((p) => p.kind === "kpi");
-  const charts = run.panels.filter((p) => p.kind !== "kpi");
+  const byId = new Map(run.panels.map((p) => [p.id, p]));
+  const pal = PALETTES[run.palette];
   const rules = info?.rules ?? [];
+  const lastAct = run.activity[run.activity.length - 1];
+  const reviewing = run.panels.length > 0 && pending.length === 0;
+  const analystStatus = lastAct && (lastAct.kind === "status" || lastAct.kind === "repair")
+    ? lastAct.text : reviewing ? "Reviewing the results" : "Planning the dashboard";
 
   return (
     <div className={`app ${running ? "working" : ""}`}>
       <AnimatePresence>
-        {curtain && (
-          <motion.div className="curtain" initial={{ y: 0 }} exit={{ y: "-100%" }} transition={{ duration: 0.8, ease: [0.76, 0, 0.24, 1] }}>
-            <motion.div className="curtain-mark" exit={{ opacity: 0, y: -20 }} transition={{ duration: 0.3 }}>
-              <Logo /> EvolveAI
-            </motion.div>
-          </motion.div>
-        )}
+        {curtain && <Curtain key="curtain" />}
       </AnimatePresence>
 
       <div className="tokens" aria-hidden>
@@ -340,27 +347,31 @@ export default function App() {
                   {run.error && <div className="banner inline">{run.error}</div>}
                 </div>
 
-                <div className="kpi-row">
-                  {kpis.map((p, i) => <KpiCard key={p.id} panel={p} index={i} />)}
-                  <AnimatePresence>
-                    {pending.filter((p) => p.kind === "kpi").map((p, i) => <PanelSkeleton key={p.id} title={p.title} kind="kpi" index={i} />)}
-                  </AnimatePresence>
-                </div>
+                <AnimatePresence>
+                  {running && run.planned.length === 0 && !run.error && (
+                    <AnalystBuddy key="planning" status={analystStatus} />
+                  )}
+                </AnimatePresence>
 
-                <div className="chart-grid">
-                  {charts.map((p, i) => <ChartPanel key={p.id} panel={p} index={i} />)}
-                  <AnimatePresence>
-                    {pending.filter((p) => p.kind !== "kpi").map((p, i) => <PanelSkeleton key={p.id} title={p.title} kind={p.kind} index={i} />)}
-                  </AnimatePresence>
-                </div>
+                <PaletteContext.Provider value={pal}>
+                  <div className="bento" style={{ "--accent": pal.accent, "--accent-soft": pal.soft } as React.CSSProperties}>
+                    <AnimatePresence>
+                      {run.planned.filter((h) => !run.failed.includes(h.id)).map((h, i) => {
+                        const p = byId.get(h.id);
+                        if (!p) return <PanelSkeleton key={h.id} title={h.title} kind={h.kind} size={panelSize(h)} index={i} />;
+                        return p.kind === "kpi"
+                          ? <KpiCard key={h.id} panel={p} index={i} />
+                          : <ChartPanel key={h.id} panel={p} index={i} pins={run.pins.filter((a) => a.panel_id === p.id)} />;
+                      })}
+                    </AnimatePresence>
+                  </div>
+                </PaletteContext.Provider>
 
                 {run.insights ? (
                   <InsightsPanel insights={run.insights} onOpenReport={() => setShowReport(true)} />
                 ) : (
-                  run.panels.length > 0 && running && (
-                    <motion.div className="writing" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                      <span className="spinner" /> The analyst is reviewing the results…
-                    </motion.div>
+                  reviewing && running && (
+                    <div className="insights"><AnalystBuddy key="reviewing" status={analystStatus} /></div>
                   )
                 )}
               </section>
@@ -391,6 +402,48 @@ function AskBox({ value, onChange, onAsk, running, placeholder, big }: {
         {running ? <span className="spinner light" /> : "Go"}
       </button>
     </motion.form>
+  );
+}
+
+const EASE_IO = [0.76, 0, 0.24, 1] as const;
+const COLS = ["#4B4BF5", "#E5489A", "#B6E36B", "#4B4BF5", "#E5489A"];
+
+/** Arrival from the landing page: the logo's bars do a little data-bounce, then the
+ *  ink columns lift away one by one and a coloured wave trails behind them. */
+function Curtain() {
+  return (
+    <motion.div className="curtain" exit={{ opacity: 1 }} transition={{ duration: 1.25 }}>
+      {COLS.map((c, i) => (
+        <span key={i} className="cur-col" style={{ "--i": i } as React.CSSProperties}>
+          <motion.b style={{ background: c }} exit={{ y: "-101%" }} transition={{ duration: 0.8, ease: EASE_IO, delay: 0.22 + i * 0.05 }} />
+          <motion.em exit={{ y: "-101%" }} transition={{ duration: 0.8, ease: EASE_IO, delay: 0.1 + i * 0.05 }} />
+        </span>
+      ))}
+      <motion.div className="curtain-inner" exit={{ y: -36, opacity: 0, filter: "blur(6px)" }} transition={{ duration: 0.4, ease: EASE_IO }}>
+        <div className="curtain-mark">
+          <svg viewBox="0 0 20 20" aria-hidden>
+            {[{ x: 2, y: 10, h: 8 }, { x: 8, y: 5, h: 13 }, { x: 14, y: 1, h: 17 }].map((b, i) => (
+              <motion.rect key={i} x={b.x} y={b.y} width="4" height={b.h} rx="2" fill={COLS[i]}
+                style={{ transformBox: "fill-box", originY: 1 }}
+                animate={{ scaleY: [1, 0.35, 1.25, 0.9, 1] }}
+                transition={{ duration: 0.75, delay: 0.05 + i * 0.07, ease: "easeInOut" }} />
+            ))}
+          </svg>
+          <span className="curtain-word">
+            {[..."EvolveAI"].map((ch, i) => (
+              <motion.i key={i} animate={{ y: [0, -7, 0] }} transition={{ duration: 0.45, delay: 0.15 + i * 0.035, ease: "easeOut" }}>{ch}</motion.i>
+            ))}
+          </span>
+        </div>
+        <div className="curtain-meta">
+          <motion.b initial={{ opacity: 1 }} animate={{ opacity: [1, 0, 1] }} transition={{ duration: 0.4, delay: 0.2 }}>
+            <motion.span initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ delay: 0.4, duration: 0.01 }} style={{ position: "absolute" }}>100%</motion.span>
+            <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4, duration: 0.01 }}>ready ✓</motion.span>
+          </motion.b>
+          <span> · analyst online</span>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 

@@ -513,12 +513,25 @@ setTimeout(() => document.body.classList.add('ready'), 1200);
    ========================================================= */
 const curtain = document.createElement('div');
 curtain.className = 'page-curtain';
-curtain.innerHTML = '<span><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="10" width="4" height="8" rx="2"/><rect x="8" y="5" width="4" height="13" rx="2"/><rect x="14" y="1" width="4" height="17" rx="2" class="hi"/></svg>EvolveAI</span>';
+const COLS = ['#4B4BF5', '#E5489A', '#B6E36B', '#4B4BF5', '#E5489A'];
+curtain.innerHTML = COLS.map((c, i) => `<span class="pc-col" style="--i:${i};--c:${c}"><b></b><em></em></span>`).join('')
+  + '<div class="pc-center"><div class="pc-mark"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="10" width="4" height="8" rx="2"/><rect x="8" y="5" width="4" height="13" rx="2"/><rect x="14" y="1" width="4" height="17" rx="2"/></svg>'
+  + '<span class="pc-word">' + [...'EvolveAI'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('') + '</span></div>'
+  + '<div class="pc-meta"><b>0</b>% · opening the analyst</div></div>';
 document.body.appendChild(curtain);
 document.querySelectorAll('a[href^="/app"]').forEach((a) => a.addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || reduce) return;
   e.preventDefault();
   curtain.classList.add('on');
-  setTimeout(() => { location.href = a.getAttribute('href'); }, 650);
+  // a counter runs up while the logo builds; the app picks up from the same frame
+  const out = curtain.querySelector('.pc-meta b');
+  const t0 = performance.now() + 450;
+  const tick = (t) => {
+    const k = Math.min(1, Math.max(0, (t - t0) / 600));
+    out.textContent = Math.round(100 * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  setTimeout(() => { location.href = a.getAttribute('href'); }, 1120);
 }));
 addEventListener('pageshow', (e) => { if (e.persisted) curtain.classList.remove('on'); });

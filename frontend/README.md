@@ -22,7 +22,10 @@ The backend must be running on port 8000 (`uvicorn src.api.app:app --port 8000` 
 | `src/api.ts` | Calls the backend and reads the Server-Sent Events stream |
 | `src/components/ActivityFeed.tsx` | The agent's steps as they happen |
 | `src/components/KpiCard.tsx` | Headline numbers that count up, with change vs the previous period |
-| `src/components/ChartPanel.tsx` | Line/area, bar, horizontal bar, donut and table panels, plus loading skeletons |
+| `src/components/ChartPanel.tsx` | Line/area, bar, hbar, stacked, combo, donut, treemap, radar, scatter and table panels, pins on notable points, a live pulse on the latest point, plus loading skeletons |
+| `src/components/CustomCharts.tsx` | Gauge (needle dial), funnel and heatmap |
+| `src/components/PanelCard.tsx` | Frame for every panel: mouse spotlight, 3D tilt, shine on arrival, full-screen view |
+| `src/palettes.ts` | The colour palettes the analyst picks per dashboard, and panel widths in the 12-column grid |
 | `src/components/InsightsPanel.tsx` | Headline, findings and recommendations |
 | `src/components/ReportView.tsx` | Printable report; Download PDF uses the browser's print-to-PDF |
 | `src/components/RulesDrawer.tsx` | What the agent has learned (database rules in Analyst mode, other lessons in General mode) |

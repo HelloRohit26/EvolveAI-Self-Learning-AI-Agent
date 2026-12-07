@@ -1,11 +1,22 @@
-export type PanelKind = "kpi" | "line" | "area" | "bar" | "hbar" | "donut" | "table";
+export type PanelKind =
+  | "kpi" | "gauge" | "line" | "area" | "bar" | "hbar" | "stacked" | "combo" | "donut"
+  | "treemap" | "funnel" | "radar" | "scatter" | "heatmap" | "table";
 export type ValueFormat = "inr" | "number" | "percent";
+export type PanelSize = "quarter" | "third" | "half" | "two_thirds" | "full";
+export type PaletteName = "indigo" | "sunset" | "forest" | "ocean" | "candy" | "mono";
+
+export interface Annotation {
+  panel_id: string;
+  x: string | number;
+  note: string;
+}
 
 export interface PanelHeader {
   id: string;
   kind: PanelKind;
   title: string;
   why: string;
+  size?: PanelSize;
   drilldown: boolean;
 }
 
@@ -13,6 +24,7 @@ export interface Panel extends PanelHeader {
   sql: string;
   x: string;
   y: string[];
+  group?: string;
   format: ValueFormat;
   repairs: string[];
   data: { columns: string[]; rows: (string | number | null)[][]; truncated: boolean };
