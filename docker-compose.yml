@@ -1,0 +1,21 @@
+services:
+  backend:
+    build: ./backend                 # backend/Dockerfile se image banao
+    env_file: ./backend/.env         # API key yahan se (image mein nahi jaati)
+    environment:
+      ENABLE_CODE_TOOL: "false"      # .env ki value ko yahan override kar sakte ho
+    volumes:
+      - evolve-memory:/app/chroma_db # agent ki memory bachi rahe
+    restart: unless-stopped          # crash ho ya server restart ho, to khud dobara chalu ho
+
+  frontend:
+    build: ./frontend                # frontend/Dockerfile (multi-stage) se image
+    ports:
+      - "80:80"                      # website ka default darwaza (port 80)
+    depends_on:
+      - backend                      # pehle backend start karo, phir frontend
+    restart: unless-stopped
+
+volumes:
+  evolve-memory:
+    name: evolve-memory              # Step 4 wala hi volume use karo
