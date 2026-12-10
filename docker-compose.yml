@@ -10,12 +10,27 @@ services:
 
   frontend:
     build: ./frontend                # frontend/Dockerfile (multi-stage) se image
-    ports:
-      - "80:80"                      # website ka default darwaza (port 80)
     depends_on:
       - backend                      # pehle backend start karo, phir frontend
+    restart: unless-stopped          # bahar ka darwaza ab Caddy hai, isliye yahan ports nahi
+
+  caddy:
+    image: caddy:2-alpine            # HTTPS wala front door (free Let's Encrypt certificate)
+    ports:
+      - "80:80"                      # http  -> Caddy https par bhej deta hai
+      - "443:443"                    # https 🔒
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}   # server par .env mein: DOMAIN=34-126-210-98.sslip.io
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data             # certificate yahan save hota hai (har restart par naya na maange)
+      - caddy-config:/config
+    depends_on:
+      - frontend
     restart: unless-stopped
 
 volumes:
   evolve-memory:
     name: evolve-memory              # Step 4 wala hi volume use karo
+  caddy-data:
+  caddy-config:

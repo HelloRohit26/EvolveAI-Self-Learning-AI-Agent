@@ -1,0 +1,14 @@
+# Caddy is the front door: it gets a free HTTPS certificate (Let's Encrypt)
+# for DOMAIN on its own, sends http:// visitors to https://, and passes
+# everything to the frontend container (Nginx).
+#
+# DOMAIN comes from the .env file next to docker-compose.yml, e.g.
+#   DOMAIN=34-126-210-98.sslip.io
+# Without it, Caddy serves https://localhost with a local certificate.
+
+{$DOMAIN:localhost} {
+	reverse_proxy frontend:80 {
+		# The live dashboard streams Server-Sent Events: send each one at once.
+		flush_interval -1
+	}
+}
