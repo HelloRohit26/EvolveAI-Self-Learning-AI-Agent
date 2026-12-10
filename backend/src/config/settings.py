@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     # --- LLM ---
     GOOGLE_API_KEY: str = ""
-    MODEL: str = "gemini-4-carbon"
+    MODEL: str = "gemini-4-hydrogen"  # fast and cheap for agentic work; carbon is ~3x the price
     # A different judge model reduces self-preference bias. Defaults to MODEL.
     JUDGE_MODEL: str = ""
     LLM_TIMEOUT_SEC: float = 120.0
